@@ -1,4 +1,4 @@
-# Neo Remote — versão 0.1
+# Neo Remote — versão 0.2
 
 Aplicativo experimental para o Galaxy M54, para controlar a NeoSanSung de 43 polegadas pela rede Wi-Fi. Não é um aplicativo da Samsung ou da fabricante da TV.
 
@@ -46,3 +46,8 @@ Implementação independente em Java, usando os campos do protocolo documentados
 - https://github.com/kud/androidtv-remote/blob/main/src/pairing/pairingmessage.proto (campos de pareamento)
 - https://android.googlesource.com/platform/external/google-tv-pairing-protocol/ (Polo)
 - https://support.google.com/androidtv/answer/6122465?hl=pt-BR (procedimento de controle virtual)
+
+
+## Versão 0.2
+
+Pacote com o nome Controle NeoSanSung, versão Android release sem depuração, assinado para teste pelos esquemas v1, v2 e v3; inclui verificação de alinhamento e teste de instalação/inicialização em emulador no CI. A assinatura continua sendo uma chave de testes (não é uma publicação na Play Store). Se a versão anterior tiver sido instalada com uma chave diferente, poderá ser necessário desinstalá-la antes de instalar esta. A compatibilidade real depende da TV.
