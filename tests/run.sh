@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+base=app/src/main/java/br/com/neoremote
+if command -v javac >/dev/null 2>&1; then compiler=(javac); else compiler=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
+"${compiler[@]}" -d "$TMP" "$base/Wire.java" "$base/PairingMath.java" "$base/RemoteProtocol.java" "$base/LocalNetwork.java" tests/br/com/neoremote/ProtocolTest.java
+java -cp "$TMP" br.com.neoremote.ProtocolTest

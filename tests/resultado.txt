@@ -1,0 +1,24 @@
+OK: Volume+ no formato Remote v2
+OK: OK e toque curto
+OK: Negociação de código hexadecimal
+OK: Papel de pareamento de entrada
+OK: Mensagem com comprimento varint de vários bytes
+OK: Limite de mensagem
+OK: Mensagem truncada rejeitada
+OK: IP local normalizado
+OK: IP inválido/não local: 8.8.8.8
+OK: IP inválido/não local: 1.1.1.1
+OK: IP inválido/não local: localhost
+OK: IP inválido/não local: 192.168.500.2
+OK: IP inválido/não local: 127.0.0.1
+OK: IP inválido/não local: 192.168.1.1:6467
+OK: Prova do código vinculada às chaves RSA
+OK: Código incorreto não autorizado
+OK: Comando bloqueado antes da conexão
+OK: Sessão iniciada somente depois do RemoteStart
+OK: Recursos negociados
+OK: Resposta de ativação
+OK: Resposta a ping
+OK: Tecla transmitida ao transporte simulado
+OK: Sessão encerra ao desconectar
+Total: 23 verificações aprovadas (simuladas; não em uma TV real).
