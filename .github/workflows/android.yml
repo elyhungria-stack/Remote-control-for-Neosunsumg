@@ -2,7 +2,7 @@ name: Compilar Neo Remote
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, neoremote-v1-network-scan]
     paths:
       - app/**
       - .github/workflows/android.yml
