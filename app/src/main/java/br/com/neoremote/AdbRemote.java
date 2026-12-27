@@ -14,6 +14,8 @@ final class AdbRemote implements ExtraRemote {
     private final InputStream in;
     private final OutputStream out;
     private int stream=1;
+    private String model="Dispositivo Android";
+    private boolean challengeReceived=false;
     private static final int CNXN=cmd("CNXN"),AUTH=cmd("AUTH"),OPEN=cmd("OPEN"),OKAY=cmd("OKAY"),WRTE=cmd("WRTE"),CLSE=cmd("CLSE");
     static int cmd(String s){return ByteBuffer.wrap(s.getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getInt();}
     static final class Packet {
@@ -48,24 +50,69 @@ final class AdbRemote implements ExtraRemote {
         Cipher cipher=Cipher.getInstance("RSA/ECB/PKCS1Padding");cipher.init(Cipher.ENCRYPT_MODE,privateKey);
         byte[] block=new byte[35];System.arraycopy(header,0,block,0,15);System.arraycopy(token,0,block,15,20);return cipher.doFinal(block);
     }
-    AdbRemote(String ip,KeyPair pair)throws Exception{
-        LocalNetwork.validate(ip);socket=new Socket();
+    private static Socket connect(String ip,java.util.function.Consumer<String> progress)throws Exception{
+        LocalNetwork.validate(ip);Exception last=null;int refused=0,timeouts=0,other=0;
+        for(int attempt=1;attempt<=3;attempt++){
+            Socket s=new Socket();
+            try{
+                progress.accept("ADB: tentando "+ip+":5555 ("+attempt+"/3)…");
+                s.connect(new InetSocketAddress(ip,5555),new int[]{2000,3500,6000}[attempt-1]);
+                progress.accept("ADB: conexão TCP estabelecida. Aguardando identificação do protocolo.");
+                return s;
+            }catch(Exception e){
+                last=e;try{s.close();}catch(Exception ignored){}
+                if(e instanceof java.net.SocketTimeoutException)timeouts++;
+                else if(e instanceof java.net.ConnectException&&String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT).contains("refused"))refused++;
+                else other++;
+                if(attempt<3)Thread.sleep(350);
+            }
+        }
+        throw new IOException("Porta 5555 sem conexão após 3 tentativas ("+refused+" recusada(s), "+timeouts+" sem resposta, "+other+" outro(s)). Último erro: "+(last==null?"desconhecido":last.getClass().getSimpleName()),last);
+    }
+    AdbRemote(String ip,KeyPair pair,java.util.function.Consumer<String> progress)throws Exception{
+        this(connect(ip,progress),pair,progress);
+    }
+    // The same constructor is used by tests with a simulated TV connected locally.
+    AdbRemote(Socket connected,KeyPair pair,java.util.function.Consumer<String> progress)throws Exception{
+        socket=connected;
         try{
-            socket.connect(new InetSocketAddress(ip,5555),2500);socket.setSoTimeout(40000);
+            socket.setSoTimeout(9000);
             in=new BufferedInputStream(socket.getInputStream());out=socket.getOutputStream();
             send(CNXN,0x01000000,4096,nul("host::"));
             boolean signed=false,shared=false;
             for(int i=0;i<5;i++){
-                Packet p=parse(in);
-                if(p.code==CNXN){socket.setSoTimeout(5000);return;}
-                if(p.code!=AUTH||p.a!=1||p.data.length!=20)throw new IOException("O aparelho não confirmou o protocolo ADB.");
-                if(!signed){send(AUTH,2,0,sign(pair.getPrivate(),p.data));signed=true;}
-                else if(!shared){send(AUTH,3,0,publicKey((RSAPublicKey)pair.getPublic()));shared=true;}
-                else throw new IOException("Autorização ADB recusada. Confira a TV.");
+                Packet p;
+                try{p=parse(in);}
+                catch(SocketTimeoutException timeout){throw new IOException(challengeReceived?"ADB respondeu, mas a autorização da TV não foi concluída.":"A porta aceitou TCP, mas não respondeu ao início do protocolo ADB.",timeout);}
+                catch(EOFException closed){throw new IOException(challengeReceived?"A TV encerrou a sessão durante a autorização ADB.":"A porta fechou a conexão antes de confirmar ADB.",closed);}
+                if(p.code==CNXN){
+                    String banner=new String(p.data,StandardCharsets.UTF_8);
+                    if(!banner.startsWith("device::"))throw new IOException("ADB respondeu, mas não está em modo normal de dispositivo Android.");
+                    model=labelFromBanner(banner);
+                    progress.accept("ADB confirmado: "+model+". Sessão de controle estabelecida.");
+                    socket.setSoTimeout(5000);return;
+                }
+                if(p.code!=AUTH||p.a!=1||p.data.length!=20)throw new IOException("A porta respondeu, mas não com o protocolo ADB clássico esperado.");
+                challengeReceived=true;
+                if(!signed){progress.accept("ADB respondeu. Verificando a chave autorizada.");send(AUTH,2,0,sign(pair.getPrivate(),p.data));signed=true;}
+                else if(!shared){progress.accept("ADB confirmou que precisa de autorização. Se aparecer um aviso na TV, autorize NeoRemote (até 60 segundos).");socket.setSoTimeout(60000);send(AUTH,3,0,publicKey((RSAPublicKey)pair.getPublic()));shared=true;}
+                else throw new IOException("Autorização ADB recusada ou pendente na própria TV.");
             }
             throw new IOException("ADB não autorizado.");
         }catch(Exception e){close();throw e;}
     }
+    static String labelFromBanner(String banner){
+        for(String key:new String[]{"ro.product.model","ro.product.name","ro.product.device"}){
+            for(String value:banner.replace("\0","").split("[;:]")){
+                if(value.startsWith(key+"=")){
+                    String label=value.substring(key.length()+1).replaceAll("[\\p{Cntrl}]"," ").trim();
+                    if(!label.isEmpty())return label.length()>100?label.substring(0,100):label;
+                }
+            }
+        }
+        return "Dispositivo Android";
+    }
+    String deviceLabel(){return model+(challengeReceived?" · autenticação concluída":" · conexão aceita pelo serviço");}
     public boolean supports(int k){return k==3||k==4||(k>=7&&k<=26)||k==82||k==85||k==89||k==90||k==164||k==165||k==166||k==167||k==178;}
     public String label(){return "Android ADB (autorizado)";}
     public synchronized void press(int k)throws Exception{

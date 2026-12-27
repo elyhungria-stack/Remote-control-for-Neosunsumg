@@ -6,3 +6,6 @@ base=app/src/main/java/br/com/neoremote
 if command -v javac >/dev/null 2>&1; then compiler=(javac); else compiler=(java -m jdk.compiler/com.sun.tools.javac.Main); fi
 "${compiler[@]}" -d "$TMP" "$base/Wire.java" "$base/PairingMath.java" "$base/RemoteProtocol.java" "$base/LocalNetwork.java" tests/br/com/neoremote/ProtocolTest.java
 java -cp "$TMP" br.com.neoremote.ProtocolTest
+
+"${compiler[@]}" -cp "$TMP" -d "$TMP" "$base/ExtraRemote.java" "$base/LanHttp.java" "$base/AdbRemote.java" tests/br/com/neoremote/AdbSessionTest.java
+timeout 20 java -cp "$TMP" br.com.neoremote.AdbSessionTest

@@ -11,6 +11,7 @@ final class SmartTvFingerprint {
         final Set<Integer> open=new LinkedHashSet<>();
         final List<String> signals=new ArrayList<>();
         boolean reachable,androidReady,rokuConfirmed;
+        String adbStatus="não confirmado";
         String name="",kind="Tipo não identificado",protocol="Não identificado";
         int score,nameScore;
         Result(String ip){this.ip=ip;}
@@ -25,15 +26,21 @@ final class SmartTvFingerprint {
         String diagnostic(){
             return "IP: "+ip+"\nNome: "+(name.isEmpty()?"Não anunciado":name)+"\nTipo: "+kind+
                     "\nProtocolo: "+protocol+"\nPortas abertas: "+portList()+
-                    "\nADB 5555: "+(open.contains(5555)?"porta aberta; requer autorização":"sem resposta")+"\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
+                    "\nADB 5555: "+adbStatus+"\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
                     (signals.isEmpty()?"":"\nEvidências: "+evidence());
         }
         private static String clean(String s){s=s.replaceAll("[\\p{Cntrl}]"," ").trim();return s.length()>180?s.substring(0,180):s;}
     }
-    static Result inspect(String ip){
+    static Result inspect(String ip){return inspect(ip,false);}
+    static Result inspectFocused(String ip){return inspect(ip,true);}
+    private static Result inspect(String ip,boolean focused){
         LocalNetwork.validate(ip);
         Result r=new Result(ip);
+        if(focused){
+            int state=checkAdb(ip,r);if(state>0)r.reachable=true;if(state==2)r.open.add(5555);
+        }
         for(int port:PORTS){
+            if(focused&&port==5555)continue;
             int state=ScanController.probe(ip,port);
             if(state>0)r.reachable=true;if(state==2)r.open.add(port);
         }
@@ -70,9 +77,26 @@ final class SmartTvFingerprint {
             }
             r.identify("",0,"Dispositivo Cast / mídia","Cast não é controle remoto",45,"8008/8009 disponível");
         }
+        if(!focused)r.adbStatus=r.open.contains(5555)?"porta aberta; protocolo ainda não confirmado":"não confirmado na busca rápida";
         if(r.open.contains(5555))r.identify("",0,"Dispositivo Android/TV possível","ADB não confirmado",40,"5555 aberta: ADB somente com autorização");
         if(r.open.contains(7345))r.identify("",0,"Candidato Vizio SmartCast","SmartCast não confirmado",40,"7345 aberta");
         return r;
+    }
+    private static int checkAdb(String ip,Result r){
+        int attempts=0,refused=0,timeouts=0,other=0;
+        for(int wait:new int[]{600,1600,3000}){
+            attempts++;
+            try(java.net.Socket socket=new java.net.Socket()){
+                socket.connect(new java.net.InetSocketAddress(ip,5555),wait);
+                r.adbStatus="porta aberta (tentativa "+attempts+"); protocolo ainda não confirmado";
+                return 2;
+            }catch(java.net.SocketTimeoutException e){timeouts++;}
+            catch(java.net.ConnectException e){String m=e.getMessage();if(m!=null&&(m.toLowerCase(Locale.ROOT).contains("refused")||m.contains("ECONNREFUSED")))refused++;else other++;}
+            catch(Exception e){other++;}
+            try{Thread.sleep(180);}catch(InterruptedException e){Thread.currentThread().interrupt();break;}
+        }
+        r.adbStatus="não confirmada após "+attempts+" tentativas ("+refused+" recusada(s), "+timeouts+" sem resposta, "+other+" outro(s))";
+        return refused>0?1:0;
     }
     private static String get(String ip,int port,String path){return DeviceDiscovery.description(ip,"http://"+ip+":"+port+path);}
     static void readRoku(Result r,String xml){

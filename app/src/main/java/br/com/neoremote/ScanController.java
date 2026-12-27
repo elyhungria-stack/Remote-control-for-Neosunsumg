@@ -24,7 +24,7 @@ final class ScanController implements View.OnClickListener,Runnable {
     static final class Device {
         final String ip;
         String name="",kind="Tipo não identificado",evidence="",protocol="";
-        int nameScore,kindScore; boolean appeared; DlnaRemote.Endpoint dlna;
+        int nameScore,kindScore; boolean appeared,adbSeen; DlnaRemote.Endpoint dlna;
         Device(String ip){this.ip=ip;}
         synchronized void merge(String n,int ns,String k,int ks,String e){
             if(n!=null&&!n.trim().isEmpty()&&ns>=nameScore){name=clean(n);nameScore=ns;}
@@ -59,7 +59,7 @@ final class ScanController implements View.OnClickListener,Runnable {
         if(!f.reachable||!accepts(f.ip)||special(f.ip))return;
         Device d=results.computeIfAbsent(f.ip,Device::new);
         d.merge(f.name,f.nameScore,f.kind,f.score,f.evidence());
-        synchronized(d){if(f.score>=40)d.protocol=f.protocol;}
+        synchronized(d){if(f.score>=40)d.protocol=f.protocol;d.adbSeen=f.open.contains(5555);}
     }
     @Override public void onClick(View v){if(!running){guided=0;beginScan();}}
     void startGuided(){
@@ -127,7 +127,7 @@ final class ScanController implements View.OnClickListener,Runnable {
     }
     private void select(Device d){
         if(special(d.ip)){Toast.makeText(activity,"Este IP é do celular ou roteador. Selecione a TV.",Toast.LENGTH_LONG).show();return;}
-        activity.selectDiscovered(d.ip,d.title(false),d.dlna);
+        activity.selectDiscovered(d.ip,d.title(false),d.dlna,d.adbSeen);
     }
     // TCP: 2 open, 1 connection refused (host answered), 0 no evidence.
     static int probe(String ip,int port){
