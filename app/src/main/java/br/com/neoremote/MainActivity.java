@@ -37,6 +37,8 @@ public final class MainActivity extends Activity {
     private static final int AUTO=0,ANDROID=1,ROKU=2,SAMSUNG=3,LG=4,SONY=5,ADB=6,DLNA=7;
     private SmartTvFingerprint.Result lastFingerprint;
     private String discoveredIp="",discoveredText="";
+    private Set<String> discoveredIds=new LinkedHashSet<>();
+    private TextView savedSummary;
     private NsdManager nsd; private NsdManager.DiscoveryListener discovery;
     EditText ip; TextView status; private TextView diagnostics, indicator;private LinearLayout root,devices;
     private Button find, pair, connect, probe, disconnect;
@@ -56,7 +58,8 @@ public final class MainActivity extends Activity {
     private void keyRow(LinearLayout p,String[] labels,int[] codes){LinearLayout r=row();for(int i=0;i<labels.length;i++){if(codes[i]<0){weighted(r,new View(this));}else weighted(r,key(labels[i],codes[i]));}add(p,r);}
     private void build(){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);root=vertical();root.setPadding(dp(16),dp(18),dp(16),dp(24));scroll.addView(root);setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v,in)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(android.view.WindowInsets.Type.systemBars());scroll.setPadding(0,bars.top,0,bars.bottom);}return in;});
-        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.4",30,WHITE,true));titles.addView(text("Smart TVs · Wisdom Share e Wi-Fi",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",12,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);Button networkScan=button("Escanear aparelhos da rede",true,()->{});ScanController scanner=new ScanController(this,networkScan);networkScan.setOnClickListener(scanner);add(root,networkScan);gap(root,6);add(root,button("Identificar minha TV (modo guiado)",false,scanner::startGuided));gap(root,12);
+        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.5",30,WHITE,true));titles.addView(text("Smart TVs · Identificação por rede",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",12,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);Button networkScan=button("Escanear aparelhos da rede",true,()->{});ScanController scanner=new ScanController(this,networkScan);networkScan.setOnClickListener(scanner);add(root,networkScan);gap(root,6);add(root,button("Identificar minha TV (modo guiado)",false,scanner::startGuided));gap(root,12);
+        LinearLayout remembered=panel();add(remembered,text("Minha TV cadastrada",19,WHITE,true));gap(remembered,5);savedSummary=text("",14,MUTED,false);add(remembered,savedSummary);refreshSaved();gap(remembered,8);add(remembered,button("Cadastrar IP selecionado",false,this::saveTv));gap(remembered,5);add(remembered,button("Localizar TV cadastrada",true,scanner::findSaved));gap(remembered,5);LinearLayout tools=row();weighted(tools,button("Histórico",false,this::showHistory));weighted(tools,button("Abrir roteador",false,this::openRouter));add(remembered,tools);gap(root,12);
         LinearLayout net=panel();add(net,text("Conexão com a TV",19,WHITE,true));gap(net,5);status=text("Conecte o celular e a televisão à mesma rede Wi-Fi. Escaneie a rede ou informe o IP.",14,MUTED,false);add(net,status);gap(net,12);
         ip=new EditText(this);ip.setSingleLine(true);ip.setHint("IP da TV (ex.: 192.168.1.105)");ip.setTextColor(WHITE);ip.setHintTextColor(MUTED);ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);ip.setText(prefs.getString("last_ip",""));ip.setPadding(dp(12),dp(10),dp(12),dp(10));ip.setBackground(bg(BG,10));add(net,ip);gap(net,9);
         add(net,text("Tipo de conexão",13,MUTED,true));
@@ -77,7 +80,49 @@ public final class MainActivity extends Activity {
         if(info!=null){if(value.equals(ScanController.formatIp(info.ipAddress))){say("Esse IP pertence ao próprio celular. Use Identificar minha TV.");return null;}if(value.equals(ScanController.formatIp(info.gateway))){say("Esse IP é o roteador, não a televisão.");return null;}}
         prefs.edit().putString("last_ip",value).apply();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(ip.getWindowToken(),0);return value;
         }catch(Exception e){say(e.getMessage()==null?"IP inválido.":e.getMessage());return null;}}
-    void selectDiscovered(String host,String details,DlnaRemote.Endpoint dlna,boolean adbSeen){discoveredIp=host;discoveredText=details;discoveredDlna=dlna;discoveredAdb=adbSeen;protocolPicker.setSelection(adbSeen?ADB:AUTO);ip.setText(host);testIp();}
+    void selectDiscovered(String host,String details,DlnaRemote.Endpoint dlna,boolean adbSeen,Set<String> ids){discoveredIds=DeviceIdentity.clean(ids);discoveredIp=host;discoveredText=details;discoveredDlna=dlna;discoveredAdb=adbSeen;protocolPicker.setSelection(adbSeen?ADB:AUTO);ip.setText(host);testIp();}
+
+    String savedIp(){return prefs.getString("saved_ip","");}
+    Set<String> savedIds(){return DeviceIdentity.clean(Arrays.asList(prefs.getString("saved_ids","").split("\\n")));}
+    private void refreshSaved(){if(savedSummary==null)return;String address=savedIp();Set<String> ids=savedIds();
+        savedSummary.setText(address.isEmpty()?"Nenhuma TV cadastrada. Identifique sua TV e selecione o aparelho na lista.":prefs.getString("saved_name","Minha TV")+" · "+address+"\n"+(ids.isEmpty()?"IP lembrado; identidade não confirmada.":"Identificador guardado. Confira antes de conectar.\n"+DeviceIdentity.display(ids)));
+    }
+    void updateSavedIp(String address){if(!savedIp().isEmpty()&&!savedIds().isEmpty()){prefs.edit().putString("saved_ip",address).apply();refreshSaved();}}
+    private void saveTv(){
+        String host=getIp();if(host==null||busy)return;
+        Set<String> ids=new LinkedHashSet<>();if(host.equals(discoveredIp))ids.addAll(discoveredIds);
+        SmartTvFingerprint.Result f=fingerprintFor(host);if(f!=null)ids.addAll(f.ids);
+        LinearLayout fields=vertical();fields.setPadding(dp(20),dp(8),dp(20),dp(4));
+        EditText name=new EditText(this);name.setSingleLine(true);name.setHint("Apelido da TV");name.setText(prefs.getString("saved_name","Minha NeoSanSung"));add(fields,name);
+        EditText mac=new EditText(this);mac.setSingleLine(true);mac.setHint("MAC do roteador (opcional)");add(fields,mac);
+        new AlertDialog.Builder(this).setTitle("Cadastrar minha TV").setMessage("Confirme que "+host+" é a sua televisão, não outro aparelho. "+(ids.isEmpty()?"Nenhum identificador foi anunciado. Se souber, digite o MAC da TV mostrado pelo roteador; sem ele, só poderemos lembrar o IP.":"Identificadores encontrados:\n"+DeviceIdentity.display(ids))).setView(fields)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Cadastrar",(d,w)->{
+                String raw=mac.getText().toString().trim(),key=DeviceIdentity.macId(raw);if(!raw.isEmpty()&&key.isEmpty()){say("MAC inválido. Confira o endereço de 12 dígitos hexadecimais e tente cadastrar novamente.");return;}
+                if(!key.isEmpty())ids.add(key);
+                String n=name.getText().toString().replaceAll("[\\p{Cntrl}]"," ").trim();if(n.isEmpty())n="Minha TV";if(n.length()>80)n=n.substring(0,80);
+                prefs.edit().putString("saved_name",n).putString("saved_ip",host).putString("saved_ids",String.join("\n",DeviceIdentity.clean(ids))).apply();refreshSaved();
+                say(ids.isEmpty()?"IP salvo. Sem identificador anunciado, a TV não poderá ser reconhecida automaticamente se o IP mudar.":"TV cadastrada. Use Localizar TV cadastrada para procurar o mesmo identificador.");
+            }).show();
+    }
+    void recordHistory(List<ScanController.Device> rows){
+        String now=new java.text.SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date());
+        List<String> entries=new ArrayList<>();
+        for(ScanController.Device d:rows){String id=DeviceIdentity.display(d.ids).replace("\n"," · ");String n=d.name.isEmpty()?d.kind:d.name+" · "+d.kind;entries.add(now+" | "+d.ip+" | "+n.replaceAll("[\\p{Cntrl}]"," ")+(id.isEmpty()?"":" | "+id));}
+        String existing=prefs.getString("scan_history","");if(!existing.isEmpty())entries.addAll(Arrays.asList(existing.split("\\n")));
+        prefs.edit().putString("scan_history",String.join("\n",entries.subList(0,Math.min(120,entries.size())))).apply();
+    }
+    private void showHistory(){
+        String h=prefs.getString("scan_history","");new AlertDialog.Builder(this).setTitle("Histórico das buscas")
+            .setMessage(h.isEmpty()?"Nenhuma busca registrada.":h.replace(" | "," · ")).setNegativeButton("Fechar",null)
+            .setNeutralButton("Limpar",(d,w)->prefs.edit().remove("scan_history").apply()).show();
+    }
+    private void openRouter(){
+        android.net.wifi.WifiManager wifi=(android.net.wifi.WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE);android.net.DhcpInfo info=wifi==null?null:wifi.getDhcpInfo();
+        try{String host=LocalNetwork.validate(info==null?"":ScanController.formatIp(info.gateway));
+            new AlertDialog.Builder(this).setTitle("Painel do roteador").setMessage("Abra "+host+" e procure Dispositivos conectados ou Clientes DHCP. Compare os aparelhos com a TV desligada e ligada. Se encontrar o MAC da TV, cadastre-o. Uma reserva DHCP pode manter o IP fixo. O app não solicita nem guarda a senha do roteador.")
+                .setNegativeButton("Cancelar",null).setPositiveButton("Abrir painel",(d,w)->{try{startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse("http://"+host)));}catch(Exception e){say("Abra http://"+host+" no navegador.");}}).show();
+        }catch(Exception e){say("Roteador não encontrado. Conecte-se ao Wi-Fi.");}
+    }
 
     private String error(Exception e){String m=e.getMessage();return m==null?e.getClass().getSimpleName():m;}
     void testIp(){
@@ -132,7 +177,7 @@ public final class MainActivity extends Activity {
         else routeExtra(host,f,protocol);
     }
     private void routeExtra(String host,SmartTvFingerprint.Result f,int protocol){
-        if(protocol==ROKU){if(f.rokuConfirmed){connectRoku(host);}else say("Roku ECP não confirmado neste endereço.");return;}
+        if(protocol==ROKU){if(f!=null&&f.rokuConfirmed){connectRoku(host);}else say("Roku ECP não confirmado neste endereço.");return;}
         if(protocol==AUTO){say("Nenhum protocolo conhecido confirmado. Selecione manualmente o sistema da TV. Wisdom Share: confira ADB e DLNA no diagnóstico.");return;}
         if(protocol==ADB){
             new AlertDialog.Builder(this).setTitle("Wisdom Share / Android ADB").setMessage("Confirme que "+host+" pertence à sua televisão. O app tentará chegar ao serviço ADB já existente mesmo quando o teste de porta não confirmar. Se a TV pedir autorização, aceite nela. Não ativamos depuração nem contornamos a autorização.").setNegativeButton("Cancelar",null).setPositiveButton("Autorizar e conectar",(d,w)->openExtra(host,f,ADB,"")).show();return;
@@ -183,4 +228,5 @@ public final class MainActivity extends Activity {
     private void disconnect(){closeSession();setControls(false);setBusy(false);say("Desconectado. Você pode reconectar quando a TV estiver ligada.");}
     @Override protected void onDestroy(){destroyed=true;if(scanning&&discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);closeSession();if(pairing!=null)pairing.close();worker.shutdownNow();super.onDestroy();}
 }
+
 

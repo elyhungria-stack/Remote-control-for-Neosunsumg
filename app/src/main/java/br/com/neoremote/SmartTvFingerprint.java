@@ -9,6 +9,8 @@ final class SmartTvFingerprint {
     static final class Result {
         final String ip;
         final Set<Integer> open=new LinkedHashSet<>();
+        final Set<String> ids=new LinkedHashSet<>();
+        String manufacturer="",model="";
         final List<String> signals=new ArrayList<>();
         boolean reachable,androidReady,rokuConfirmed;
         String adbStatus="não confirmado";
@@ -20,11 +22,12 @@ final class SmartTvFingerprint {
             if(rank>=score){kind=k;protocol=p;score=rank;}
             if(evidence!=null&&!evidence.isEmpty()&&!signals.contains(evidence))signals.add(clean(evidence));
         }
+        void identity(String maker,String mdl,String... keys){if(maker!=null&&!maker.isEmpty())manufacturer=clean(maker);if(mdl!=null&&!mdl.isEmpty())model=clean(mdl);for(String k:keys)if(k!=null&&!k.isEmpty())ids.add(k);}
         String portList(){return open.isEmpty()?"Nenhuma porta de serviço aberta":open.toString();}
         String evidence(){return String.join(" · ",signals);}
         boolean isCandidate(){return score>=40;}
         String diagnostic(){
-            return "IP: "+ip+"\nNome: "+(name.isEmpty()?"Não anunciado":name)+"\nTipo: "+kind+
+            return "IP: "+ip+"\nNome: "+(name.isEmpty()?"Não anunciado":name)+"\nTipo: "+kind+(manufacturer.isEmpty()?"":"\nFabricante anunciado: "+manufacturer)+(model.isEmpty()?"":"\nModelo anunciado: "+model)+(ids.isEmpty()?"":"\n"+DeviceIdentity.display(ids))+
                     "\nProtocolo: "+protocol+"\nPortas abertas: "+portList()+
                     "\nADB 5555: "+adbStatus+"\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
                     (signals.isEmpty()?"":"\nEvidências: "+evidence());
@@ -72,6 +75,7 @@ final class SmartTvFingerprint {
                 String clues=n+" "+model+" "+maker+" "+type;
                 if(!xml.isEmpty()&&!n.isEmpty()){
                     String fam=DeviceDiscovery.guessKind(clues);
+                    r.identity(maker,model,DeviceIdentity.uuid(DeviceDiscovery.tag(xml,"UDN")));
                     r.identify(n,90,fam,"DIAL/Cast (identificação)",DeviceDiscovery.kindPriority(fam),("Modelo: "+maker+" "+model).trim());
                 }
             }
@@ -107,6 +111,7 @@ final class SmartTvFingerprint {
         if(name.isEmpty())name=model;
         if(!vendor.toLowerCase(Locale.ROOT).contains("roku")&&tv.isEmpty()&&!xml.contains("<software-version>"))return;
         r.rokuConfirmed=true;r.reachable=true;
+        r.identity(vendor,model,DeviceIdentity.macId(DeviceDiscovery.tag(xml,"wifi-mac")),DeviceIdentity.macId(DeviceDiscovery.tag(xml,"ethernet-mac")),DeviceIdentity.serviceId("roku",DeviceDiscovery.tag(xml,"device-id")));
         r.identify(name,95,"true".equalsIgnoreCase(tv)?"Roku TV identificada":"Roku / dispositivo de mídia","Roku ECP",100,"Resposta Roku ECP"+(model.isEmpty()?"":" · "+model));
     }
     static void readSamsung(Result r,String body){
@@ -114,12 +119,13 @@ final class SmartTvFingerprint {
         String clues=(type+" "+model+" "+body).toLowerCase(Locale.ROOT);
         if(!clues.contains("samsung")&&!clues.contains("smarttv")&&!clues.contains("tizen"))return;
         if(model.isEmpty()&&type.isEmpty())return;
+        r.identity("Samsung",model,DeviceIdentity.uuid(json(body,"id")),DeviceIdentity.macId(json(body,"wifiMac")));
         r.identify(name.isEmpty()?model:name,95,"Samsung Smart TV identificada","Samsung API v2",100,"Resposta API Samsung"+(model.isEmpty()?"":" · "+model));
     }
     static void readPhilips(Result r,String body){
         String model=json(body,"model"),name=json(body,"name");
         if(!body.contains("\"api_version\"")&&!body.toLowerCase(Locale.ROOT).contains("jointspace"))return;
-        if(name.isEmpty())name=model;
+        if(name.isEmpty())name=model;r.identity("Philips",model);
         r.identify(name,90,"Philips TV provável","Philips JointSPACE",90,"Resposta /system"+(model.isEmpty()?"":" · "+model));
     }
     static String json(String body,String key){
@@ -128,3 +134,4 @@ final class SmartTvFingerprint {
         return value.length()>140?value.substring(0,140):value;
     }
 }
+

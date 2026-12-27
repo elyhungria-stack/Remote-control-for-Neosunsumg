@@ -9,3 +9,6 @@ java -cp "$TMP" br.com.neoremote.ProtocolTest
 
 "${compiler[@]}" -cp "$TMP" -d "$TMP" "$base/ExtraRemote.java" "$base/LanHttp.java" "$base/AdbRemote.java" tests/br/com/neoremote/AdbSessionTest.java
 timeout 20 java -cp "$TMP" br.com.neoremote.AdbSessionTest
+
+"${compiler[@]}" -cp "$TMP" -d "$TMP" "$base/DeviceIdentity.java" tests/br/com/neoremote/IdentityTest.java
+java -cp "$TMP" br.com.neoremote.IdentityTest

@@ -2,7 +2,7 @@ name: Compilar Neo Remote
 on:
   workflow_dispatch:
   push:
-    branches: [neoremote-v14-wisdom-adb]
+    branches: [neoremote-v15-identidade-tv]
     paths:
       - app/**
       - .github/workflows/android.yml
@@ -40,11 +40,11 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | head -20
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v1.4.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v1.5.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: NeoRemote-APK-v14
-          path: dist/Controle_NeoSanSung_v1.4.apk
+          name: NeoRemote-APK-v15
+          path: dist/Controle_NeoSanSung_v1.5.apk
           if-no-files-found: error
       - name: Preparar virtualização do Android
         run: |
@@ -63,7 +63,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            adb install -r dist/Controle_NeoSanSung_v1.4.apk
-            adb shell am start -W -n br.com.neoremote.scan14/br.com.neoremote.MainActivity
+            adb install -r dist/Controle_NeoSanSung_v1.5.apk
+            adb shell am start -W -n br.com.neoremote.scan15/br.com.neoremote.MainActivity
             sleep 3
-            adb shell pidof br.com.neoremote.scan14
+            adb shell pidof br.com.neoremote.scan15

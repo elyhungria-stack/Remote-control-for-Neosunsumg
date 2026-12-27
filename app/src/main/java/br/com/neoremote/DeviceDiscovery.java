@@ -78,6 +78,8 @@ final class DeviceDiscovery {
                             if(familyScore>priority){kind=family;priority=familyScore;}
                             if(isTv(name+" "+model)&&!kind.contains("TV")){kind="Smart TV provável";priority=Math.max(priority,70);}
                             c.advertise(ip,name,60,kind,priority,"mDNS "+f.type.replace("._tcp.","")+(model.isEmpty()?"":" · "+model));
+                            String maker=txt(attrs,"manufacturer");if(maker.isEmpty())maker=txt(attrs,"vendor");
+                            c.identity(ip,maker,model,DeviceIdentity.serviceId(f.type,txt(attrs,"id")),DeviceIdentity.uuid(txt(attrs,"uuid")),DeviceIdentity.macId(txt(attrs,"deviceid")),DeviceIdentity.macId(txt(attrs,"mac")));
                         }finally{latch.countDown();}
                     }
                 });
@@ -109,12 +111,14 @@ final class DeviceDiscovery {
                         String clues=server+" "+st+" "+fields.getOrDefault("usn","");
                         String kind=guessKind(clues);
                         c.advertise(ip,"",0,kind,kindPriority(kind),"UPnP / SSDP");
+                        c.identity(ip,"","",DeviceIdentity.uuid(fields.get("usn")));
                         if(!location.isEmpty()&&locations.size()<12&&locations.add(location)){
                             String xml=description(ip,location);if(xml.isEmpty())continue;
                             String name=tag(xml,"friendlyName"),maker=tag(xml,"manufacturer"),model=tag(xml,"modelName"),type=tag(xml,"deviceType");
                             kind=guessKind(clues+" "+name+" "+maker+" "+model+" "+type);
                             String detail=(maker+" "+model).trim();
                             c.advertise(ip,name.isEmpty()?detail:name,90,kind,kindPriority(kind),detail.isEmpty()?"UPnP descrição":detail);
+                            c.identity(ip,maker,model,DeviceIdentity.uuid(tag(xml,"UDN")),DeviceIdentity.macId(tag(xml,"macAddress")),DeviceIdentity.macId(tag(xml,"wifiMac")));
                             DlnaRemote.Endpoint endpoint=DlnaRemote.find(ip,location,xml);if(endpoint!=null)c.recordDlna(ip,endpoint);
                         }
                     }catch(SocketTimeoutException ignored){}
@@ -187,4 +191,5 @@ final class DeviceDiscovery {
         }catch(Exception e){return "";}
     }
 }
+
 

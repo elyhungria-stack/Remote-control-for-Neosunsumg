@@ -1,0 +1,3 @@
+# NeoRemote 1.5
+
+Busca guiada: duas medições com TV desligada, duas ligada. São candidatos, não confirmação. MAC/UUID/IDs explícitos anunciados pelos serviços e fabricante/modelo disponíveis são exibidos. Um cadastro local permite reencontrar apenas um identificador coincidente; sem identificadores, guarda somente o último IP. O histórico conserva até 120 observações no celular. O painel do roteador abre no navegador para consultar clientes e reserva DHCP; o aplicativo não acessa credenciais. Android restringe acesso a MAC de outros aparelhos; nem todos os serviços anunciam IDs. Identificação não garante protocolo de controle disponível. O APK usa pacote separado da versão anterior para evitar conflito de assinatura. Nenhuma tentativa de contornar autorização da TV.
