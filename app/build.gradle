@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'br.com.neoremote'
     compileSdk 35
-    defaultConfig { applicationId 'br.com.neoremote.scan'; minSdk 26; targetSdk 35; versionCode 10; versionName '1.0' }
+    defaultConfig { applicationId 'br.com.neoremote.scan11'; minSdk 26; targetSdk 35; versionCode 11; versionName '1.1' }
     signingConfigs {
         debug { enableV1Signing true; enableV2Signing true; enableV3Signing true }
     }
