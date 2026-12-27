@@ -95,7 +95,7 @@ final class DeviceDiscovery {
             if(wifi!=null){lock=wifi.createMulticastLock("neo-device-discovery");lock.setReferenceCounted(false);lock.acquire();}
             try(DatagramSocket sock=new DatagramSocket(new InetSocketAddress(InetAddress.getByName(c.ownIp),0))){
                 sock.setSoTimeout(300);
-                for(String target:new String[]{"ssdp:all","upnp:rootdevice","urn:schemas-upnp-org:device:MediaRenderer:1","urn:dial-multiscreen-org:service:dial:1","roku:ecp","urn:lge-com:service:webos-second-screen:1","urn:schemas-sony-com:service:IRCC:1","urn:schemas-sony-com:service:ScalarWebAPI:1","urn:panasonic-com:device:p00RemoteController:1"}){
+                for(String target:new String[]{"ssdp:all","upnp:rootdevice","urn:schemas-upnp-org:device:MediaRenderer:1","urn:schemas-upnp-org:service:RenderingControl:1","urn:dial-multiscreen-org:service:dial:1","roku:ecp","urn:lge-com:service:webos-second-screen:1","urn:schemas-sony-com:service:IRCC:1","urn:schemas-sony-com:service:ScalarWebAPI:1","urn:panasonic-com:device:p00RemoteController:1"}){
                     byte[] request=("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: "+target+"\r\n\r\n").getBytes(StandardCharsets.US_ASCII);
                     sock.send(new DatagramPacket(request,request.length,InetAddress.getByName("239.255.255.250"),1900));
                 }
@@ -115,6 +115,7 @@ final class DeviceDiscovery {
                             kind=guessKind(clues+" "+name+" "+maker+" "+model+" "+type);
                             String detail=(maker+" "+model).trim();
                             c.advertise(ip,name.isEmpty()?detail:name,90,kind,kindPriority(kind),detail.isEmpty()?"UPnP descrição":detail);
+                            DlnaRemote.Endpoint endpoint=DlnaRemote.find(ip,location,xml);if(endpoint!=null)c.recordDlna(ip,endpoint);
                         }
                     }catch(SocketTimeoutException ignored){}
                 }
@@ -128,13 +129,14 @@ final class DeviceDiscovery {
     }
     static boolean isTv(String s){
         String v=s.toLowerCase(Locale.ROOT);
-        return v.contains("neosansung")||v.contains("neosunsumg")||v.contains("android tv")||v.contains("google tv")||v.contains("smart tv")||v.contains("smarttv")||v.contains("television")||v.contains("bravia")||v.contains("webos")||v.matches("(?s).*\\btv\\b.*");
+        return v.contains("wisdom")||v.contains("wideshare")||v.contains("neosansung")||v.contains("neosunsumg")||v.contains("android tv")||v.contains("google tv")||v.contains("smart tv")||v.contains("smarttv")||v.contains("television")||v.contains("bravia")||v.contains("webos")||v.matches("(?s).*\\btv\\b.*");
     }
     static String guessKind(String clues){
         String s=clues.toLowerCase(Locale.ROOT);
         if(s.contains("internetgatewaydevice")||s.contains("wanipconnection")||s.contains("router"))return "Roteador / gateway";
         if(s.contains("printer")||s.contains("_ipp."))return "Impressora";
         if(s.contains("roku:ecp")||s.contains("roku tv"))return s.contains("roku tv")?"Roku TV provável":"Roku / dispositivo de mídia";
+        if(s.contains("wisdom share")||s.contains("wisdom.share")||s.contains("wideshare")||s.contains("wisdom cloud"))return "Wisdom Share Smart TV provável";
         if(s.contains("webos")||s.contains("lge-com:service:webos"))return "LG webOS TV provável";
         if(s.contains("bravia")||s.contains("schemas-sony-com:service:ircc")||s.contains("scalarwebapi"))return "Sony BRAVIA TV provável";
         if(s.contains("panasonic-com:device:p00remotecontroller")||s.contains("viera"))return "Panasonic Viera TV provável";

@@ -28,6 +28,11 @@ public final class MainActivity extends Activity {
     private volatile boolean destroyed;
     private volatile RemoteProtocol session, pairing;
     private volatile String rokuHost;
+    private volatile ExtraRemote extra;
+    private Spinner protocolPicker;
+    private DlnaRemote.Endpoint discoveredDlna;
+    private static final String[] PROTOCOLS={"Automático (recomendado)","Android TV / Google TV","Roku","Samsung Tizen","LG webOS","Sony BRAVIA","Wisdom Share / Android ADB","DLNA (volume e mudo)"};
+    private static final int AUTO=0,ANDROID=1,ROKU=2,SAMSUNG=3,LG=4,SONY=5,ADB=6,DLNA=7;
     private SmartTvFingerprint.Result lastFingerprint;
     private String discoveredIp="",discoveredText="";
     private NsdManager nsd; private NsdManager.DiscoveryListener discovery;
@@ -49,16 +54,18 @@ public final class MainActivity extends Activity {
     private void keyRow(LinearLayout p,String[] labels,int[] codes){LinearLayout r=row();for(int i=0;i<labels.length;i++){if(codes[i]<0){weighted(r,new View(this));}else weighted(r,key(labels[i],codes[i]));}add(p,r);}
     private void build(){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);root=vertical();root.setPadding(dp(16),dp(18),dp(16),dp(24));scroll.addView(root);setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v,in)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(android.view.WindowInsets.Type.systemBars());scroll.setPadding(0,bars.top,0,bars.bottom);}return in;});
-        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.2",30,WHITE,true));titles.addView(text("Smart TVs · Detecção por Wi-Fi",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",12,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);Button networkScan=button("Escanear aparelhos da rede",true,()->{});ScanController scanner=new ScanController(this,networkScan);networkScan.setOnClickListener(scanner);add(root,networkScan);gap(root,6);add(root,button("Identificar minha TV (modo guiado)",false,scanner::startGuided));gap(root,12);
+        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.3",30,WHITE,true));titles.addView(text("Smart TVs · Wi-Fi e protocolos múltiplos",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",12,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);Button networkScan=button("Escanear aparelhos da rede",true,()->{});ScanController scanner=new ScanController(this,networkScan);networkScan.setOnClickListener(scanner);add(root,networkScan);gap(root,6);add(root,button("Identificar minha TV (modo guiado)",false,scanner::startGuided));gap(root,12);
         LinearLayout net=panel();add(net,text("Conexão com a TV",19,WHITE,true));gap(net,5);status=text("Conecte o celular e a televisão à mesma rede Wi-Fi. Escaneie a rede ou informe o IP.",14,MUTED,false);add(net,status);gap(net,12);
         ip=new EditText(this);ip.setSingleLine(true);ip.setHint("IP da TV (ex.: 192.168.1.105)");ip.setTextColor(WHITE);ip.setHintTextColor(MUTED);ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);ip.setText(prefs.getString("last_ip",""));ip.setPadding(dp(12),dp(10),dp(12),dp(10));ip.setBackground(bg(BG,10));add(net,ip);gap(net,9);
-        LinearLayout a=row();find=button("Buscar TV",false,this::discover);probe=button("Testar IP",false,this::testIp);weighted(a,find);weighted(a,probe);add(net,a);devices=vertical();add(net,devices);LinearLayout b=row();pair=button("Parear com código",true,this::startPair);connect=button("Conectar",false,this::startConnect);weighted(b,pair);weighted(b,connect);add(net,b);disconnect=button("Desconectar",false,this::disconnect);add(net,disconnect);diagnostics=text("",13,MUTED,false);gap(net,8);add(net,diagnostics);gap(net,6);add(net,button("Copiar diagnóstico",false,()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Diagnóstico NeoRemote",status.getText()+"\n"+diagnostics.getText()));Toast.makeText(this,"Diagnóstico copiado",Toast.LENGTH_SHORT).show();}));gap(root,16);
+        add(net,text("Tipo de conexão",13,MUTED,true));
+        protocolPicker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PROTOCOLS);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);protocolPicker.setAdapter(adapter);protocolPicker.setBackground(bg(KEY,10));protocolPicker.setPadding(dp(10),dp(8),dp(10),dp(8));add(net,protocolPicker);gap(net,9);
+        LinearLayout a=row();find=button("Buscar TV",false,()->scanner.onClick(null));probe=button("Testar IP",false,this::testIp);weighted(a,find);weighted(a,probe);add(net,a);devices=vertical();add(net,devices);LinearLayout b=row();pair=button("Autorizar / parear",true,this::startPair);connect=button("Conectar",false,this::startConnect);weighted(b,pair);weighted(b,connect);add(net,b);disconnect=button("Desconectar",false,this::disconnect);add(net,disconnect);diagnostics=text("",13,MUTED,false);gap(net,8);add(net,diagnostics);gap(net,6);add(net,button("Copiar diagnóstico",false,()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Diagnóstico NeoRemote",status.getText()+"\n"+diagnostics.getText()));Toast.makeText(this,"Diagnóstico copiado",Toast.LENGTH_SHORT).show();}));gap(root,16);
         LinearLayout remote=panel();LinearLayout head=row();TextView ttl=text("Controle",19,WHITE,true);head.addView(ttl,new LinearLayout.LayoutParams(0,-2,1));Button power=key("⏻ Energia",26);head.addView(power,new LinearLayout.LayoutParams(dp(115),dp(48)));add(remote,head);gap(remote,8);keyRow(remote,new String[]{"Entrada","Início","Voltar"},new int[]{178,3,4});gap(remote,8);
         keyRow(remote,new String[]{"","▲",""},new int[]{-1,19,-1});keyRow(remote,new String[]{"◀","OK","▶"},new int[]{21,23,22});keyRow(remote,new String[]{"","▼",""},new int[]{-1,20,-1});gap(remote,9);
         keyRow(remote,new String[]{"VOL +","Mudo","CH +"},new int[]{24,164,166});keyRow(remote,new String[]{"VOL −","Menu","CH −"},new int[]{25,82,167});keyRow(remote,new String[]{"⏪","Reprod./Pausa","⏩"},new int[]{89,85,90});gap(remote,13);add(remote,text("Teclado numérico",15,MUTED,true));keyRow(remote,new String[]{"1","2","3"},new int[]{8,9,10});keyRow(remote,new String[]{"4","5","6"},new int[]{11,12,13});keyRow(remote,new String[]{"7","8","9"},new int[]{14,15,16});keyRow(remote,new String[]{"","0","Info"},new int[]{-1,7,165});gap(root,12);TextView note=text("O serviço da TV pode não aceitar todos os botões. Ligar a TV em standby depende do fabricante.",12,MUTED,false);add(root,note);
     }
     private void setControls(boolean enabled){for(Button b:keyButtons){b.setEnabled(true);b.setAlpha(enabled?1f:.78f);}indicator.setText(enabled?"● Conectado":"● Offline");indicator.setTextColor(enabled?TEAL:MUTED);}
-    private void setBusy(boolean value){busy=value;pair.setEnabled(!value);connect.setEnabled(!value);probe.setEnabled(!value);find.setEnabled(!value&&!scanning);disconnect.setEnabled(!value&&(session!=null||rokuHost!=null));}
+    private void setBusy(boolean value){busy=value;pair.setEnabled(!value);connect.setEnabled(!value);probe.setEnabled(!value);find.setEnabled(!value&&!scanning);disconnect.setEnabled(!value&&(session!=null||rokuHost!=null||extra!=null));protocolPicker.setEnabled(!value);}
     private void say(String message){status.setText(message);}
     private void ui(Runnable r){runOnUiThread(()->{if(!destroyed)r.run();});}
     private String getIp(){try{String value=LocalNetwork.validate(ip.getText().toString());
@@ -67,7 +74,7 @@ public final class MainActivity extends Activity {
         if(info!=null){if(value.equals(ScanController.formatIp(info.ipAddress))){say("Esse IP pertence ao próprio celular. Use Identificar minha TV.");return null;}if(value.equals(ScanController.formatIp(info.gateway))){say("Esse IP é o roteador, não a televisão.");return null;}}
         prefs.edit().putString("last_ip",value).apply();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(ip.getWindowToken(),0);return value;
         }catch(Exception e){say(e.getMessage()==null?"IP inválido.":e.getMessage());return null;}}
-    void selectDiscovered(String host,String details){discoveredIp=host;discoveredText=details;ip.setText(host);testIp();}
+    void selectDiscovered(String host,String details,DlnaRemote.Endpoint dlna){discoveredIp=host;discoveredText=details;discoveredDlna=dlna;protocolPicker.setSelection(AUTO);ip.setText(host);testIp();}
 
     private String error(Exception e){String m=e.getMessage();return m==null?e.getClass().getSimpleName():m;}
     void testIp(){
@@ -78,9 +85,10 @@ public final class MainActivity extends Activity {
         worker.execute(()->{try{
             SmartTvFingerprint.Result f=SmartTvFingerprint.inspect(host);
             ui(()->{lastFingerprint=f;
-                diagnostics.setText((announced.isEmpty()?"":"Descoberta de rede:\n"+announced+"\n\n")+f.diagnostic());
-                pair.setText(f.rokuConfirmed?"Conectar Roku":"Parear Android TV");
-                String message=f.rokuConfirmed?"Roku ECP confirmado. Toque em Conectar Roku para testar os comandos.":f.androidReady?"Serviço Android TV provável. Toque em Parear Android TV.":f.isCandidate()||!announced.isEmpty()?"Dispositivo identificado ou candidato: "+f.protocol+". O controle atual exige Android TV Remote v2 ou Roku ECP.":"IP respondeu, mas seu tipo não foi identificado. Use o modo guiado e envie o diagnóstico.";
+                diagnostics.setText((announced.isEmpty()?"":"Descoberta de rede:\n"+announced+"\n\n")+f.diagnostic()+(dlnaFor(host)!=null?"\nDLNA RenderingControl anunciado (volume/mudo)":""));
+                pair.setText("Autorizar / parear");
+                int suggested=autoProtocol(host,f);
+                String message=suggested>0?"Protocolo sugerido: "+PROTOCOLS[suggested]+". Toque em Autorizar / parear ou Conectar.":f.open.contains(5555)?"Porta ADB encontrada. Se esta for sua TV Wisdom Share/Android e a depuração estiver ativada, selecione o modo ADB.":"Aparelho localizado, porém sem protocolo de controle confirmado. Escolha o tipo de conexão ou use o modo guiado.";
                 if(!f.reachable)message="O IP não respondeu à busca. Confirme que a TV está ligada e no mesmo Wi-Fi.";
                 say(message);setBusy(false);
             });
@@ -91,16 +99,79 @@ public final class MainActivity extends Activity {
     private void discover(){if(scanning)return;scanning=true;setBusy(false);find.setEnabled(false);discovered.clear();devices.removeAllViews();resolving.clear();say("Buscando o serviço Android TV Remote v2 na sua rede…");discovery=new NsdManager.DiscoveryListener(){public void onDiscoveryStarted(String t){}public void onDiscoveryStopped(String t){ui(()->finishDiscovery());}public void onStartDiscoveryFailed(String t,int e){ui(()->{say("A busca falhou ("+e+"). Digite o IP manualmente.");finishDiscovery();});}public void onStopDiscoveryFailed(String t,int e){ui(()->finishDiscovery());}public void onServiceLost(NsdServiceInfo n){}public void onServiceFound(NsdServiceInfo n){ui(()->{resolving.add(n);resolveNext();});}};try{nsd.discoverServices("_androidtvremote2._tcp.",NsdManager.PROTOCOL_DNS_SD,discovery);handler.postDelayed(()->{if(scanning&&discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(Exception ignored){finishDiscovery();}}},10000);}catch(Exception e){say("Busca indisponível. Informe o IP manualmente.");finishDiscovery();}}
     private void finishDiscovery(){scanning=false;find.setEnabled(!busy);if(discovered.isEmpty())say("Nenhuma TV anunciou o serviço. Tente informar o IP manualmente.");else say("Selecione sua TV e toque em Parear com código.");}
     private void resolveNext(){if(resolveBusy||resolving.isEmpty()||destroyed)return;resolveBusy=true;try{nsd.resolveService(resolving.remove(),new NsdManager.ResolveListener(){public void onResolveFailed(NsdServiceInfo s,int code){ui(()->{resolveBusy=false;resolveNext();});}public void onServiceResolved(NsdServiceInfo s){ui(()->{resolveBusy=false;try{String value=LocalNetwork.validate(s.getHost().getHostAddress());if(!discovered.contains(value)){discovered.add(value);add(devices,button(s.getServiceName()+" · "+value,false,()->{ip.setText(value);say("TV selecionada. Toque em Parear com código.");}));say("Selecione a sua televisão.");}}catch(Exception ignored){}resolveNext();});}});}catch(Exception e){resolveBusy=false;resolveNext();}}
-    private void closeSession(){rokuHost=null;RemoteProtocol old=session;session=null;if(old!=null)old.close();}
-    private void startPair(){String host=getIp();if(host==null)return;SmartTvFingerprint.Result f=fingerprintFor(host);
-        if(f==null){testIp();return;}if(f.rokuConfirmed){connectRoku(host);return;}if(!f.androidReady){say("Não há serviço Android TV Remote v2 confirmado neste IP. Identifique a TV e compartilhe o diagnóstico.");return;}closeSession();setControls(false);setBusy(true);say("Solicitando o código de pareamento à TV…");worker.execute(()->{RemoteProtocol p=null;try{TlsIdentity identity=new TlsIdentity();SSLSocket socket=identity.connect(host,6467,null);socket.setSoTimeout(60000);X509Certificate server=(X509Certificate)socket.getSession().getPeerCertificates()[0];p=new RemoteProtocol(socket);pairing=p;p.startPair();if(destroyed){p.close();return;}RemoteProtocol current=p;ui(()->codeDialog(host,identity,server,current));}catch(Exception e){if(p!=null)p.close();pairing=null;ui(()->{say("Não foi possível iniciar o pareamento. A TV recusou ou não respondeu ao serviço Android TV. Verifique o IP e o diagnóstico.");setBusy(false);});}});}
+    private void closeSession(){rokuHost=null;ExtraRemote e=extra;extra=null;if(e!=null)e.close();RemoteProtocol old=session;session=null;if(old!=null)old.close();}
+    private void startPair(){String host=getIp();if(host==null||busy)return;SmartTvFingerprint.Result f=fingerprintFor(host);
+        if(f==null){testIp();return;}int protocol=chosenProtocol(host,f);
+        if(protocol!=ANDROID){routeExtra(host,f,protocol);return;}
+        if(!f.androidReady){say("Serviço Android TV Remote v2 não confirmado neste IP. Se for Wisdom Share, verifique o modo ADB ou DLNA.");return;}closeSession();setControls(false);setBusy(true);say("Solicitando o código de pareamento à TV…");worker.execute(()->{RemoteProtocol p=null;try{TlsIdentity identity=new TlsIdentity();SSLSocket socket=identity.connect(host,6467,null);socket.setSoTimeout(60000);X509Certificate server=(X509Certificate)socket.getSession().getPeerCertificates()[0];p=new RemoteProtocol(socket);pairing=p;p.startPair();if(destroyed){p.close();return;}RemoteProtocol current=p;ui(()->codeDialog(host,identity,server,current));}catch(Exception e){if(p!=null)p.close();pairing=null;ui(()->{say("Não foi possível iniciar o pareamento. A TV recusou ou não respondeu ao serviço Android TV. Verifique o IP e o diagnóstico.");setBusy(false);});}});}
     private void codeDialog(String host,TlsIdentity identity,X509Certificate server,RemoteProtocol p){say("Confira o código mostrado na tela da televisão.");EditText code=new EditText(this);code.setSingleLine(true);code.setTextSize(22);code.setHint("Ex.: A1B2C3");code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(6),new android.text.InputFilter.AllCaps()});new AlertDialog.Builder(this).setTitle("Parear com a sua TV").setMessage("Digite os 6 caracteres da tela da TV. Confirme que o aviso apareceu no aparelho correto.").setView(code).setNegativeButton("Cancelar",(d,w)->cancelPair(p)).setOnCancelListener(d->cancelPair(p)).setPositiveButton("Confirmar",(d,w)->{String pinCode=code.getText().toString().trim();worker.execute(()->{try{p.finishPair(identity.cert,server,pinCode);prefs.edit().putString("pin:"+host,TlsIdentity.fingerprint(server)).apply();p.close();pairing=null;ui(()->connectHost(host));}catch(Exception e){p.close();pairing=null;ui(()->{say("Pareamento não concluído: "+error(e)+". Tente novamente.");setBusy(false);});}});}).show();}
     private void cancelPair(RemoteProtocol p){p.close();pairing=null;setBusy(false);say("Pareamento cancelado.");}
-    private void startConnect(){String host=getIp();if(host==null)return;SmartTvFingerprint.Result f=fingerprintFor(host);
-        if(f==null){testIp();return;}if(f.rokuConfirmed){connectRoku(host);return;}if(!f.androidReady){say("Não há protocolo de controle compatível confirmado nesta TV.");return;}connectHost(host);}
+    private DlnaRemote.Endpoint dlnaFor(String host){return host.equals(discoveredIp)?discoveredDlna:null;}
+    private int autoProtocol(String host,SmartTvFingerprint.Result f){
+        if(f.rokuConfirmed)return ROKU;if(f.androidReady)return ANDROID;
+        String clue=(f.kind+" "+(host.equals(discoveredIp)?discoveredText:"")).toLowerCase(Locale.ROOT);
+        if(clue.contains("samsung")&&(f.open.contains(8001)||f.open.contains(8002)))return SAMSUNG;
+        if(clue.contains("webos")&&(f.open.contains(3000)||f.open.contains(3001)))return LG;
+        if(clue.contains("bravia")&&f.open.contains(80))return SONY;
+        if(dlnaFor(host)!=null)return DLNA;
+        return AUTO;
+    }
+    private int chosenProtocol(String host,SmartTvFingerprint.Result f){int selected=protocolPicker.getSelectedItemPosition();return selected==AUTO?autoProtocol(host,f):selected;}
+    private void startConnect(){String host=getIp();if(host==null||busy)return;SmartTvFingerprint.Result f=fingerprintFor(host);
+        if(f==null){testIp();return;}int protocol=chosenProtocol(host,f);
+        if(protocol==ANDROID){if(!f.androidReady){say("Serviço Android TV não confirmado.");return;}connectHost(host);}
+        else routeExtra(host,f,protocol);
+    }
+    private void routeExtra(String host,SmartTvFingerprint.Result f,int protocol){
+        if(protocol==ROKU){if(f.rokuConfirmed){connectRoku(host);}else say("Roku ECP não confirmado neste endereço.");return;}
+        if(protocol==AUTO){say("Nenhum protocolo conhecido confirmado. Selecione manualmente o sistema da TV. Wisdom Share: confira ADB e DLNA no diagnóstico.");return;}
+        if(protocol==ADB){
+            if(!f.open.contains(5555)){say("A porta 5555 não respondeu. ADB só funciona quando a TV permite depuração pela rede.");return;}
+            new AlertDialog.Builder(this).setTitle("Wisdom Share / Android ADB").setMessage("Use somente na sua TV, se a depuração ADB pela rede estiver ativada. Se aparecer uma solicitação de autorização na televisão, confira e aceite NeoRemote. Não ativamos depuração nem contornamos a autorização.").setNegativeButton("Cancelar",null).setPositiveButton("Autorizar e conectar",(d,w)->openExtra(host,f,ADB,"")).show();return;
+        }
+        if(protocol==SONY){
+            EditText psk=new EditText(this);psk.setSingleLine(true);psk.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);psk.setHint("Chave PSK definida na TV (se houver)");
+            new AlertDialog.Builder(this).setTitle("Sony BRAVIA · Controle IP").setMessage("Ative Controle IP nas configurações da TV e informe a chave pré-compartilhada (PSK), se configurada. A chave permanece apenas nesta sessão.").setView(psk).setNegativeButton("Cancelar",null).setPositiveButton("Conectar",(d,w)->openExtra(host,f,SONY,psk.getText().toString())).show();return;
+        }
+        if(protocol==DLNA&&dlnaFor(host)==null){say("Nenhum serviço DLNA de volume anunciado. Escaneie a rede e selecione o aparelho.");return;}
+        if(protocol==LG&&!f.open.contains(3000)&&!f.open.contains(3001)){say("Portas webOS não responderam.");return;}
+        if(protocol==SAMSUNG&&!f.open.contains(8001)&&!f.open.contains(8002)){say("Portas Samsung não responderam.");return;}
+        openExtra(host,f,protocol,"");
+    }
+    private java.security.KeyPair adbIdentity()throws Exception{
+        String privateKey=prefs.getString("adb_private",""),publicKey=prefs.getString("adb_public","");
+        if(!privateKey.isEmpty()&&!publicKey.isEmpty()){
+            java.security.KeyFactory factory=java.security.KeyFactory.getInstance("RSA");
+            return new java.security.KeyPair(factory.generatePublic(new java.security.spec.X509EncodedKeySpec(java.util.Base64.getDecoder().decode(publicKey))),factory.generatePrivate(new java.security.spec.PKCS8EncodedKeySpec(java.util.Base64.getDecoder().decode(privateKey))));
+        }
+        java.security.KeyPairGenerator generator=java.security.KeyPairGenerator.getInstance("RSA");generator.initialize(2048);java.security.KeyPair pair=generator.generateKeyPair();
+        prefs.edit().putString("adb_private",java.util.Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded())).putString("adb_public",java.util.Base64.getEncoder().encodeToString(pair.getPublic().getEncoded())).apply();return pair;
+    }
+    private void openExtra(String host,SmartTvFingerprint.Result f,int protocol,String secret){
+        closeSession();setControls(false);setBusy(true);say("Conectando via "+PROTOCOLS[protocol]+". Confirme a autorização na TV se solicitada (até 40 segundos).");
+        final String pref="tv:"+protocol+":"+host,token=prefs.getString(pref+":token",""),pin=prefs.getString(pref+":cert","");
+        final DlnaRemote.Endpoint dlna=dlnaFor(host);
+        worker.execute(()->{
+            try{
+                ExtraRemote r;
+                if(protocol==ADB)r=new AdbRemote(host,adbIdentity());
+                else if(protocol==DLNA)r=new DlnaRemote(dlna);
+                else if(protocol==SONY)r=new SonyRemote(host,secret);
+                else if(protocol==SAMSUNG){SamsungRemote v=new SamsungRemote(host,f.open.contains(8002),pin,token);r=v;prefs.edit().putString(pref+":token",v.token).apply();}
+                else if(protocol==LG){LgRemote v=new LgRemote(host,f.open.contains(3001),pin,token);r=v;prefs.edit().putString(pref+":token",v.token).apply();}
+                else throw new IllegalArgumentException("Protocolo não disponível.");
+                if(destroyed){r.close();return;}
+                ui(()->{extra=r;setControls(true);setBusy(false);say("Conectado via "+r.label()+". "+(protocol==DLNA?"Apenas volume e mudo estão disponíveis.":"Experimente os botões; nem todas as teclas são aceitas pelo modelo."));});
+            }catch(LanWebSocket.CertificateApproval e){
+                ui(()->{setBusy(false);new AlertDialog.Builder(this).setTitle("Confirmar certificado da TV").setMessage("O IP "+host+" apresentou um certificado local"+(pin.isEmpty()?"":" diferente do anterior")+". Confirme que este é o endereço da sua TV. Somente então os comandos e dados de pareamento serão enviados.\nSHA-256: "+e.fingerprint).setNegativeButton("Cancelar",null).setPositiveButton("Confiar nesta TV",(d,w)->{prefs.edit().putString(pref+":cert",e.fingerprint).remove(pref+":token").apply();openExtra(host,f,protocol,secret);}).show();});
+            }catch(Exception e){ui(()->{setBusy(false);setControls(false);say("Não foi possível conectar via "+PROTOCOLS[protocol]+": "+error(e));});}
+        });
+    }
     private void connectRoku(String host){closeSession();setControls(false);setBusy(true);say("Verificando Roku ECP…");worker.execute(()->{try{String name=RokuRemote.readName(host);ui(()->{rokuHost=host;setControls(true);setBusy(false);say("Roku encontrado: "+name+". Teste os botões; a TV precisa permitir controle por dispositivos móveis.");});}catch(Exception e){ui(()->{setBusy(false);say("Falha Roku: "+error(e));});}});}
     private void connectHost(String host){String pin=prefs.getString("pin:"+host,null);if(pin==null){say("Este IP ainda não foi pareado. Toque em Parear com código.");setBusy(false);return;}closeSession();setControls(false);setBusy(true);say("Conectando ao serviço de controle…");worker.execute(()->{try{TlsIdentity id=new TlsIdentity();SSLSocket s=id.connect(host,6466,pin);s.setSoTimeout(60000);RemoteProtocol p=new RemoteProtocol(s);if(destroyed){p.close();return;}session=p;Thread listener=new Thread(()->p.listen(new RemoteProtocol.Events(){public void ready(String model){ui(()->{if(session!=p)return;setControls(true);setBusy(false);say("Conectado a "+model+". Experimente os botões.");});}public void closed(String problem){ui(()->{if(session!=p)return;session=null;setBusy(false);setControls(false);say("Conexão encerrada: "+problem+". Reconecte com a TV ligada.");});}}),"neo-remote-listener");listener.setDaemon(true);listener.start();}catch(Exception e){ui(()->{say("Falha na conexão: "+error(e));setControls(false);setBusy(false);});}});}
-    private void sendKey(int code){String host=rokuHost;if(host!=null){if(RokuRemote.key(code)==null){Toast.makeText(this,"Tecla indisponível para Roku.",Toast.LENGTH_SHORT).show();return;}worker.execute(()->{if(!host.equals(rokuHost))return;try{RokuRemote.press(host,code);ui(()->say("Roku: comando enviado."));}catch(Exception e){ui(()->say("Roku: "+error(e)));}});return;}RemoteProtocol r=session;if(r==null||!r.isReady()){say("Controle aguardando conexão. Selecione a TV, teste o IP e faça o pareamento.");Toast.makeText(this,"Conecte e pareie a TV antes de enviar comandos.",Toast.LENGTH_LONG).show();return;}worker.execute(()->{try{r.press(code);}catch(Exception e){ui(()->{if(session==r){disconnect();say("Não foi possível enviar o comando: "+error(e));}});}});}
+    private void sendKey(int code){ExtraRemote adapter=extra;
+        if(adapter!=null){if(!adapter.supports(code)){Toast.makeText(this,"Tecla não disponível neste protocolo.",Toast.LENGTH_SHORT).show();return;}worker.execute(()->{if(extra!=adapter)return;try{adapter.press(code);ui(()->say(adapter.label()+": comando transmitido."));}catch(Exception e){ui(()->{if(extra==adapter)say("Comando não concluído: "+error(e));});}});return;}
+        String host=rokuHost;if(host!=null){if(RokuRemote.key(code)==null){Toast.makeText(this,"Tecla indisponível para Roku.",Toast.LENGTH_SHORT).show();return;}worker.execute(()->{if(!host.equals(rokuHost))return;try{RokuRemote.press(host,code);ui(()->say("Roku: comando enviado."));}catch(Exception e){ui(()->say("Roku: "+error(e)));}});return;}RemoteProtocol r=session;if(r==null||!r.isReady()){say("Controle aguardando conexão. Selecione a TV, teste o IP e faça o pareamento.");Toast.makeText(this,"Conecte e pareie a TV antes de enviar comandos.",Toast.LENGTH_LONG).show();return;}worker.execute(()->{try{r.press(code);}catch(Exception e){ui(()->{if(session==r){disconnect();say("Não foi possível enviar o comando: "+error(e));}});}});}
     private void disconnect(){closeSession();setControls(false);setBusy(false);say("Desconectado. Você pode reconectar quando a TV estiver ligada.");}
     @Override protected void onDestroy(){destroyed=true;if(scanning&&discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);closeSession();if(pairing!=null)pairing.close();worker.shutdownNow();super.onDestroy();}
 }

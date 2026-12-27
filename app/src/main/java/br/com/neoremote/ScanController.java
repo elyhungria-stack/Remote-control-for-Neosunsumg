@@ -24,7 +24,7 @@ final class ScanController implements View.OnClickListener,Runnable {
     static final class Device {
         final String ip;
         String name="",kind="Tipo não identificado",evidence="",protocol="";
-        int nameScore,kindScore; boolean appeared;
+        int nameScore,kindScore; boolean appeared; DlnaRemote.Endpoint dlna;
         Device(String ip){this.ip=ip;}
         synchronized void merge(String n,int ns,String k,int ks,String e){
             if(n!=null&&!n.trim().isEmpty()&&ns>=nameScore){name=clean(n);nameScore=ns;}
@@ -54,6 +54,7 @@ final class ScanController implements View.OnClickListener,Runnable {
         if(special(ip)&&results.containsKey(ip))return;
         results.computeIfAbsent(ip,Device::new).merge(name,nameScore,kind,kindScore,evidence);
     }
+    void recordDlna(String ip,DlnaRemote.Endpoint endpoint){if(!accepts(ip)||special(ip))return;Device d=results.computeIfAbsent(ip,Device::new);synchronized(d){d.dlna=endpoint;d.merge("",0,"Dispositivo de mídia / possível TV",45,"DLNA: volume/mudo");}}
     void recordFingerprint(SmartTvFingerprint.Result f){
         if(!f.reachable||!accepts(f.ip)||special(f.ip))return;
         Device d=results.computeIfAbsent(f.ip,Device::new);
@@ -126,7 +127,7 @@ final class ScanController implements View.OnClickListener,Runnable {
     }
     private void select(Device d){
         if(special(d.ip)){Toast.makeText(activity,"Este IP é do celular ou roteador. Selecione a TV.",Toast.LENGTH_LONG).show();return;}
-        activity.selectDiscovered(d.ip,d.title(false));
+        activity.selectDiscovered(d.ip,d.title(false),d.dlna);
     }
     // TCP: 2 open, 1 connection refused (host answered), 0 no evidence.
     static int probe(String ip,int port){

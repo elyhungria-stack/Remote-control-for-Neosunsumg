@@ -25,7 +25,7 @@ final class SmartTvFingerprint {
         String diagnostic(){
             return "IP: "+ip+"\nNome: "+(name.isEmpty()?"Não anunciado":name)+"\nTipo: "+kind+
                     "\nProtocolo: "+protocol+"\nPortas abertas: "+portList()+
-                    "\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
+                    "\nADB 5555: "+(open.contains(5555)?"porta aberta; requer autorização":"sem resposta")+"\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
                     (signals.isEmpty()?"":"\nEvidências: "+evidence());
         }
         private static String clean(String s){s=s.replaceAll("[\\p{Cntrl}]"," ").trim();return s.length()>180?s.substring(0,180):s;}
@@ -70,6 +70,7 @@ final class SmartTvFingerprint {
             }
             r.identify("",0,"Dispositivo Cast / mídia","Cast não é controle remoto",45,"8008/8009 disponível");
         }
+        if(r.open.contains(5555))r.identify("",0,"Dispositivo Android/TV possível","ADB não confirmado",40,"5555 aberta: ADB somente com autorização");
         if(r.open.contains(7345))r.identify("",0,"Candidato Vizio SmartCast","SmartCast não confirmado",40,"7345 aberta");
         return r;
     }

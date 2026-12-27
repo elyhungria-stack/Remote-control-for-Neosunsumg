@@ -1,0 +1,3 @@
+# NeoRemote 1.3
+
+Detecção ampliada para Wisdom Share Smart Cloud TV e dispositivos Android genéricos. Seletor de protocolo, Android TV Remote v2 e Roku ECP, Samsung Tizen WebSocket, LG webOS SSAP, Sony BRAVIA IRCC, Android ADB clássico (somente depuração previamente habilitada, autorização explícita e teclas fixas), DLNA RenderingControl (volume e mudo quando anunciado). Certificados TLS locais são confirmados pelo usuário e fixados por endereço, sem enviar dados de pareamento antes da confirmação. O firmware pode não aceitar todos os recursos. Não é possível garantir controle universal. Testar em TVs reais antes de considerar compatibilidade confirmada.
