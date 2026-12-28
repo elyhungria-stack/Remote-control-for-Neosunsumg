@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <application android:allowBackup="false" android:label="NeoRemote 2.0 Pesquisa" android:icon="@drawable/ic_remote" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+    <application android:allowBackup="false" android:label="NeoRemote 2.1" android:icon="@drawable/ic_remote" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
         <activity android:name="br.com.neoremote.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
     </application>
 </manifest>

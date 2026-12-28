@@ -29,10 +29,11 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Accessible Bluetooth remote and on-demand search keyboard. */
+/** Accessible Bluetooth remote with a touchpad keyboard gesture. */
 public final class MainActivity extends Activity {
     private static final int BG=0xff101923, PANEL=0xff1A2837, WHITE=0xffF7FAFC, MUTED=0xffD1DDE6;
     private static final int RED=0xffB91C1C, GREEN=0xff146B46, BLUE=0xff24598F, TEAL=0xff57DDD0;
+    private static final long KEYBOARD_HOLD_MS=550;
     private SharedPreferences prefs;
     private BtHidController bluetooth;
     private boolean destroyed, ready;
@@ -86,33 +87,43 @@ public final class MainActivity extends Activity {
         Button minus=button("VOLUME\n−",BLUE,WHITE,23,83,()->press(25));minus.setContentDescription("Diminuir volume");weight(volume,minus);
         Button plus=button("VOLUME\n+",BLUE,WHITE,23,83,()->press(24));plus.setContentDescription("Aumentar volume");weight(volume,plus);add(remote,volume);
         gap(remote,10);
-        touchpad=label("TOUCHPAD\nDeslize para mover\nToque para clicar",22,WHITE,true);touchpad.setGravity(Gravity.CENTER);
-        touchpad.setBackground(rounded(0xff263A50,18));touchpad.setContentDescription("Touchpad. Deslize para mover o cursor da televisão. Toque para clicar.");
+        touchpad=label("TOUCHPAD\nDeslize para mover\nToque para clicar\nSegure para digitar",22,WHITE,true);touchpad.setGravity(Gravity.CENTER);
+        touchpad.setBackground(rounded(0xff263A50,18));touchpad.setContentDescription("Touchpad. Deslize para mover o cursor da televisão. Toque para clicar. Segure para selecionar e abrir o teclado.");
         touchpad.setOnClickListener(v->pointerClick());
-        remote.addView(touchpad,new LinearLayout.LayoutParams(-1,dp(195)));
+        touchpad.setOnLongClickListener(v->{
+            if(available())pointerClick(); // One normal mouse click, just as with a short tap.
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            searchDialog();
+            return true;
+        });
+        remote.addView(touchpad,new LinearLayout.LayoutParams(-1,dp(230)));
         touchpad.setOnTouchListener(new View.OnTouchListener(){
-            float lastX,lastY,startX,startY,restX,restY;boolean moved;
+            float lastX,lastY,startX,startY,restX,restY;
+            boolean moved,cancelled;
             public boolean onTouch(View v,MotionEvent e){
                 BtHidController c=bluetooth;
-                if(c==null||!c.isReady()){
-                    if(e.getActionMasked()==MotionEvent.ACTION_DOWN)notConnected();
-                    if(e.getActionMasked()==MotionEvent.ACTION_CANCEL||e.getActionMasked()==MotionEvent.ACTION_UP)v.getParent().requestDisallowInterceptTouchEvent(false);
-                    return true;
-                }
                 switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:lastX=startX=e.getX();lastY=startY=e.getY();restX=restY=0;moved=false;v.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                    case MotionEvent.ACTION_DOWN:
+                        lastX=startX=e.getX();lastY=startY=e.getY();restX=restY=0;moved=false;cancelled=false;
+                        v.getParent().requestDisallowInterceptTouchEvent(true);return true;
+                    case MotionEvent.ACTION_POINTER_DOWN:cancelled=true;return true;
                     case MotionEvent.ACTION_MOVE:
+                        if(cancelled)return true;
                         float x=e.getX(),y=e.getY();if(Math.abs(x-startX)>dp(5)||Math.abs(y-startY)>dp(5))moved=true;
-                        if(moved){restX+=(x-lastX)*0.9f;restY+=(y-lastY)*0.9f;int dx=(int)restX,dy=(int)restY;restX-=dx;restY-=dy;c.move(dx,dy);}
+                        if(moved){restX+=(x-lastX)*0.9f;restY+=(y-lastY)*0.9f;int dx=(int)restX,dy=(int)restY;restX-=dx;restY-=dy;if(c!=null&&c.isReady())c.move(dx,dy);}
                         lastX=x;lastY=y;return true;
-                    case MotionEvent.ACTION_UP:if(!moved)v.performClick();v.getParent().requestDisallowInterceptTouchEvent(false);return true;
-                    case MotionEvent.ACTION_CANCEL:v.getParent().requestDisallowInterceptTouchEvent(false);return true;
+                    case MotionEvent.ACTION_UP:
+                        v.getParent().requestDisallowInterceptTouchEvent(false);
+                        if(!cancelled&&!moved&&Math.abs(e.getX()-startX)<=dp(5)&&Math.abs(e.getY()-startY)<=dp(5)){
+                            if(e.getEventTime()-e.getDownTime()>=KEYBOARD_HOLD_MS)v.performLongClick();
+                            else v.performClick();
+                        }
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:cancelled=true;v.getParent().requestDisallowInterceptTouchEvent(false);return true;
                     default:return true;
                 }
             }
         });
-        gap(remote,10);
-        Button search=button("PESQUISAR",TEAL,BG,26,72,this::searchDialog);search.setContentDescription("Pesquisar. Abrir o teclado do celular e enviar texto à televisão.");add(remote,search);
         gap(root,10);
         Button options=button("Opções de conexão",PANEL,WHITE,18,52,this::connectionOptions);add(root,options);
     }
@@ -128,15 +139,15 @@ public final class MainActivity extends Activity {
     }
     private void searchDialog(){
         final LinearLayout content=vertical();content.setPadding(dp(18),dp(6),dp(18),dp(12));
-        TextView instructions=label("Primeiro, selecione o campo de pesquisa na TV com o touchpad. Depois, digite aqui.",18,WHITE,false);
+        TextView instructions=label(available()?"Digite aqui para enviar ao campo selecionado na TV.":"Conecte a TV para enviar o texto.",18,WHITE,false);
         add(content,instructions);gap(content,10);
         final EditText query=new EditText(this);
-        query.setTextColor(WHITE);query.setHintTextColor(MUTED);query.setTextSize(23);query.setHint("Digite a pesquisa");
+        query.setTextColor(WHITE);query.setHintTextColor(MUTED);query.setTextSize(23);query.setHint("Digite o texto");
         query.setSingleLine(true);query.setInputType(InputType.TYPE_CLASS_TEXT);query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(KeyboardText.MAX_CHARS)});
         query.setPadding(dp(12),dp(10),dp(12),dp(10));query.setMinHeight(dp(64));query.setBackground(rounded(0xff263A50,12));add(content,query);gap(content,10);
         final ScrollView keyboardScroll=new ScrollView(this);keyboardScroll.addView(content);
-        final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Teclado de pesquisa")
+        final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Teclado da TV")
             .setView(keyboardScroll).setNegativeButton("Fechar",null).create();
         add(content,button("ENVIAR TEXTO",TEAL,BG,20,58,()->sendSearch(query,dialog,false)));
         gap(content,6);

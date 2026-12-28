@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'br.com.neoremote'
     compileSdk 35
-    defaultConfig { applicationId 'br.com.neoremote.scan20'; minSdk 26; targetSdk 35; versionCode 20; versionName '2.0' }
+    defaultConfig { applicationId 'br.com.neoremote.scan21'; minSdk 26; targetSdk 35; versionCode 21; versionName '2.1' }
     // Compile only the simplified Bluetooth remote; keep the earlier Wi-Fi code for history.
     sourceSets { main { java.srcDirs = ['src/simple/java'] } }
     signingConfigs {
