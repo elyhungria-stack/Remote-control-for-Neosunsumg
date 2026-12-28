@@ -13,5 +13,5 @@ timeout 20 java -cp "$TMP" br.com.neoremote.AdbSessionTest
 "${compiler[@]}" -cp "$TMP" -d "$TMP" "$base/LanWebSocket.java" "$base/CvteRemote.java" "$base/CloudWalkerRemote.java" "$base/WisdomServices.java" tests/br/com/neoremote/WisdomServicesTest.java
 timeout 30 java -cp "$TMP" br.com.neoremote.WisdomServicesTest
 
-"${compiler[@]}" -cp "$TMP" -d "$TMP" "$base/HidReportCodec.java" tests/br/com/neoremote/HidReportCodecTest.java
+"${compiler[@]}" -cp "$TMP" -d "$TMP" "app/src/simple/java/br/com/neoremote/HidReportCodec.java" tests/br/com/neoremote/HidReportCodecTest.java
 java -cp "$TMP" br.com.neoremote.HidReportCodecTest

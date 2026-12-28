@@ -1,0 +1,6 @@
+# NeoRemote 1.9 — Simples
+Somente Bluetooth HID. O controle apresenta conexão automática, energia, HOME/VOLTAR, volume +/−, touchpad e CLICAR. Sem botões de entrada fictícios, teclado numérico, canais, menu, setas, cores ou reprodução.
+HOME/VOLTAR usa exatamente o relatório HID de clique direito do botão Voltar padrão da 1.8, confirmado pelo proprietário. Se estiver no player de TV, o firmware pode perguntar se deseja sair; confirme OK na própria TV com o touchpad ou CLICAR. Não é um comando HOME nativo nem um clique automático.
+O relatório de energia é o mesmo da 1.8. A TV precisa estar ligada/conectada para receber comandos; não há garantia de ligar a TV completamente desligada via Bluetooth. Reconexão automática preservada: a cada 15 segundos com app aberto.
+Primeira utilização: feche a versão 1.8, abra a 1.9, toque em Conectar automaticamente, autorize Dispositivos próximos e selecione a TV. Para trocar ou interromper o pareamento, use Opções de conexão. A 1.9 é instalada separadamente.
+O descritor e o controlador HID foram copiados sem alterações da 1.8. A nova tela não inclui Wi-Fi nem permissões de rede. O código das versões anteriores permanece no repositório; somente app/src/simple/java é compilado na 1.9.
