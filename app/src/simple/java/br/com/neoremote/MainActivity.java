@@ -3,6 +3,7 @@ package br.com.neoremote;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -16,13 +17,19 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.EditorInfo;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** A minimal Bluetooth remote, using only the commands confirmed on the owner's television. */
+/** Accessible Bluetooth remote and on-demand search keyboard. */
 public final class MainActivity extends Activity {
     private static final int BG=0xff101923, PANEL=0xff1A2837, WHITE=0xffF7FAFC, MUTED=0xffD1DDE6;
     private static final int RED=0xffB91C1C, GREEN=0xff146B46, BLUE=0xff24598F, TEAL=0xff57DDD0;
@@ -79,7 +86,7 @@ public final class MainActivity extends Activity {
         Button minus=button("VOLUME\n−",BLUE,WHITE,23,83,()->press(25));minus.setContentDescription("Diminuir volume");weight(volume,minus);
         Button plus=button("VOLUME\n+",BLUE,WHITE,23,83,()->press(24));plus.setContentDescription("Aumentar volume");weight(volume,plus);add(remote,volume);
         gap(remote,10);
-        touchpad=label("TOUCHPAD\nDeslize para mover",23,WHITE,true);touchpad.setGravity(Gravity.CENTER);
+        touchpad=label("TOUCHPAD\nDeslize para mover\nToque para clicar",22,WHITE,true);touchpad.setGravity(Gravity.CENTER);
         touchpad.setBackground(rounded(0xff263A50,18));touchpad.setContentDescription("Touchpad. Deslize para mover o cursor da televisão. Toque para clicar.");
         touchpad.setOnClickListener(v->pointerClick());
         remote.addView(touchpad,new LinearLayout.LayoutParams(-1,dp(195)));
@@ -105,7 +112,7 @@ public final class MainActivity extends Activity {
             }
         });
         gap(remote,10);
-        Button click=button("CLICAR",TEAL,BG,28,72,this::pointerClick);click.setContentDescription("Clicar na posição atual do cursor da TV");add(remote,click);
+        Button search=button("PESQUISAR",TEAL,BG,26,72,this::searchDialog);search.setContentDescription("Pesquisar. Abrir o teclado do celular e enviar texto à televisão.");add(remote,search);
         gap(root,10);
         Button options=button("Opções de conexão",PANEL,WHITE,18,52,this::connectionOptions);add(root,options);
     }
@@ -118,6 +125,51 @@ public final class MainActivity extends Activity {
         // Exact report used by the default, tested Back button of NeoRemote 1.8.
         bluetooth.pressReport(HidReportCodec.rightClick());
         Toast.makeText(this,"Se a TV pedir para sair do player, escolha OK com o touchpad.",Toast.LENGTH_LONG).show();
+    }
+    private void searchDialog(){
+        final LinearLayout content=vertical();content.setPadding(dp(18),dp(6),dp(18),dp(12));
+        TextView instructions=label("Primeiro, selecione o campo de pesquisa na TV com o touchpad. Depois, digite aqui.",18,WHITE,false);
+        add(content,instructions);gap(content,10);
+        final EditText query=new EditText(this);
+        query.setTextColor(WHITE);query.setHintTextColor(MUTED);query.setTextSize(23);query.setHint("Digite a pesquisa");
+        query.setSingleLine(true);query.setInputType(InputType.TYPE_CLASS_TEXT);query.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(KeyboardText.MAX_CHARS)});
+        query.setPadding(dp(12),dp(10),dp(12),dp(10));query.setMinHeight(dp(64));query.setBackground(rounded(0xff263A50,12));add(content,query);gap(content,10);
+        final ScrollView keyboardScroll=new ScrollView(this);keyboardScroll.addView(content);
+        final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Teclado de pesquisa")
+            .setView(keyboardScroll).setNegativeButton("Fechar",null).create();
+        add(content,button("ENVIAR TEXTO",TEAL,BG,20,58,()->sendSearch(query,dialog,false)));
+        gap(content,6);
+        add(content,button("ENVIAR E PESQUISAR",GREEN,WHITE,18,58,()->sendSearch(query,dialog,true)));
+        add(content,label("O texto vai para o campo selecionado na TV. Acentos e alguns símbolos dependem do teclado dela.",15,MUTED,false));
+        query.setOnEditorActionListener((v,action,event)->{if(action==EditorInfo.IME_ACTION_SEARCH){sendSearch(query,dialog,true);return true;}return false;});
+        dialog.show();query.requestFocus();
+        if(dialog.getWindow()!=null)dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        query.postDelayed(()->{if(dialog.isShowing()){InputMethodManager im=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);if(im!=null)im.showSoftInput(query,InputMethodManager.SHOW_IMPLICIT);}},200);
+    }
+    private void sendSearch(EditText query,AlertDialog dialog,boolean enter){
+        if(!available()){notConnected();return;}
+        String original=query.getText().toString();
+        String text=KeyboardText.unaccent(original);
+        final java.util.List<HidReportCodec.Report> reports;
+        try{reports=KeyboardText.encode(text,enter);}
+        catch(IllegalArgumentException e){query.setError(e.getMessage());return;}
+        if(!text.equals(original)){
+            new AlertDialog.Builder(this).setTitle("Enviar sem acentos?")
+                .setMessage("O teclado Bluetooth não transmite acentos diretamente. O texto enviado será:\n"+text)
+                .setNegativeButton("Cancelar",null).setPositiveButton("Enviar",(d,w)->dispatchSearch(reports,query,dialog)).show();
+        }else dispatchSearch(reports,query,dialog);
+    }
+    private void dispatchSearch(java.util.List<HidReportCodec.Report> reports,EditText query,AlertDialog dialog){
+        BtHidController controller=bluetooth;
+        if(controller==null||!controller.isReady()){notConnected();return;}
+        boolean accepted=controller.typeReports(reports,ok->{
+            if(!destroyed)Toast.makeText(this,ok?"Texto enviado por Bluetooth. Confira a tela da TV.":"Envio interrompido. Confira o texto na TV antes de tentar novamente.",Toast.LENGTH_LONG).show();
+        });
+        if(!accepted){Toast.makeText(this,"Aguarde o comando atual e tente enviar novamente.",Toast.LENGTH_SHORT).show();return;}
+        InputMethodManager im=(InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+        if(im!=null)im.hideSoftInputFromWindow(query.getWindowToken(),0);dialog.dismiss();
+        Toast.makeText(this,"Enviando texto à TV…",Toast.LENGTH_SHORT).show();
     }
     private void startAuto(boolean interactive){
         if(destroyed)return;

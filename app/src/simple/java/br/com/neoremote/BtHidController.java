@@ -24,7 +24,8 @@ final class BtHidController {
     private boolean closed, registered, registering, opening, connected, reportMode=true, awaitingPrompt;
     private AlertDialog picker, approval;
     private final ArrayList<HidReportCodec.Report> queue=new ArrayList<>();
-    private boolean sending;
+    private boolean sending,typing;
+    private java.util.function.Consumer<Boolean> typingResult;
     private boolean automatic,foreground=true,allowPicker,allowSystemPrompts;
     private final android.content.SharedPreferences preferences;
     private final Runnable retry=new Runnable(){public void run(){
@@ -47,6 +48,7 @@ final class BtHidController {
     }
     void setForeground(boolean value){
         foreground=value;main.removeCallbacks(retry);
+        if(!value&&typing){if(ready()&&activeReport!=null)send(activeReport.id,HidReportCodec.neutral(activeReport.id));clearQueue();}
         if(value&&!closed){if(automatic){if(!ready())main.postDelayed(retry,700);else scheduleRetry();}else if(allowPicker&&!ready())main.postDelayed(()->{if(foreground&&!closed&&allowPicker)beginInternal();},500);}
     }
     private void reconnectSaved(){
@@ -201,7 +203,7 @@ final class BtHidController {
     private void hostConnected(BluetoothDevice device){
         if(closed||!registered||device==null)return;
         if(selected!=null&&selected.equals(device)){
-            connected=true;remember(device);pendingHost=null;awaitingPrompt=false;status("Conectado a "+name(device)+" por Bluetooth. Teste o touchpad e as setas.");return;
+            connected=true;remember(device);pendingHost=null;awaitingPrompt=false;status("Conectado a "+name(device)+" por Bluetooth. Use o touchpad ou o teclado de pesquisa.");return;
         }
         if(selected!=null&&!selected.equals(device)){try{hid.disconnect(device);}catch(Exception ignored){}return;}
         if(awaitingPrompt)return;
@@ -211,7 +213,7 @@ final class BtHidController {
             .setMessage(name(device)+" solicitou conexão HID. É a sua TV?")
             .setPositiveButton("Sim, minha TV",(d,w)->{
                 if(closed||pendingHost==null||!pendingHost.equals(device))return;
-                selected=device;remember(device);pendingHost=null;awaitingPrompt=false;connected=true;status("Conectado a "+name(device)+" por Bluetooth. Teste o touchpad e as setas.");
+                selected=device;remember(device);pendingHost=null;awaitingPrompt=false;connected=true;status("Conectado a "+name(device)+" por Bluetooth. Use o touchpad ou o teclado de pesquisa.");
             }).setNegativeButton("Recusar",(d,w)->reject(device))
             .setOnCancelListener(d->reject(device)).create();
         approval.show();
@@ -233,19 +235,47 @@ final class BtHidController {
     void pressReport(HidReportCodec.Report report){if(ready()&&report!=null)enqueue(report);}
     void move(int x,int y){if(ready()&&!sending&&(x!=0||y!=0))send(HidReportCodec.MOUSE,HidReportCodec.mouse(0,x,y,0));}
     void click(){if(ready())enqueue(new HidReportCodec.Report(HidReportCodec.MOUSE,HidReportCodec.mouse(1,0,0,0)));}
-    private void enqueue(HidReportCodec.Report report){if(queue.size()>=32)return;queue.add(report);next();}
+    private void enqueue(HidReportCodec.Report report){
+        if(typing){android.widget.Toast.makeText(activity,"Aguarde o envio do texto.",android.widget.Toast.LENGTH_SHORT).show();return;}
+        if(queue.size()>=32)return;queue.add(report);next();
+    }
+    /** Accept a complete, prevalidated batch, with a release between every character. */
+    boolean typeReports(List<HidReportCodec.Report> reports,java.util.function.Consumer<Boolean> completion){
+        if(!ready()||!foreground||typing||sending||!queue.isEmpty()||reports==null||reports.isEmpty()||reports.size()>KeyboardText.MAX_CHARS+1)return false;
+        for(HidReportCodec.Report r:reports)if(r==null||r.id!=HidReportCodec.KEYBOARD||r.bytes.length!=8)return false;
+        typing=true;typingResult=completion;queue.addAll(reports);next();return true;
+    }
+    private void finishTyping(boolean ok){
+        if(!typing)return;
+        typing=false;java.util.function.Consumer<Boolean> callback=typingResult;typingResult=null;
+        if(callback!=null)callback.accept(ok);
+    }
     private HidReportCodec.Report activeReport;
+    private final Runnable continueTyping=()->{
+        if(!typing)return;
+        if(!ready()){clearQueue();return;}
+        if(queue.isEmpty()){finishTyping(true);return;}next();
+    };
     private final Runnable release=()->{
-        if(activeReport!=null){send(activeReport.id,HidReportCodec.neutral(activeReport.id));activeReport=null;}
-        sending=false;next();
+        boolean released=true;
+        if(activeReport!=null){released=send(activeReport.id,HidReportCodec.neutral(activeReport.id));activeReport=null;}
+        sending=false;
+        if(typing){
+            if(!released||!ready()){clearQueue();return;}
+            // Short gap makes repeated letters distinct from held keys.
+            main.postDelayed(continueTyping,25);
+        }else next();
     };
     private void next(){
         if(sending||queue.isEmpty()||!ready())return;
         activeReport=queue.remove(0);sending=true;
-        send(activeReport.id,activeReport.bytes);
+        boolean ok=send(activeReport.id,activeReport.bytes);
+        if(typing&&!ok){send(activeReport.id,HidReportCodec.neutral(activeReport.id));clearQueue();return;}
         main.postDelayed(release,55);
     }
-    private void clearQueue(){main.removeCallbacks(release);queue.clear();activeReport=null;sending=false;}
+    private void clearQueue(){
+        main.removeCallbacks(release);main.removeCallbacks(continueTyping);queue.clear();activeReport=null;sending=false;finishTyping(false);
+    }
     void close(){
         if(closed)return;
         if(ready()&&activeReport!=null)send(activeReport.id,HidReportCodec.neutral(activeReport.id));

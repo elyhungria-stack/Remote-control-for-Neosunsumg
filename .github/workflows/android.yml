@@ -2,7 +2,7 @@ name: Compilar Neo Remote
 on:
   workflow_dispatch:
   push:
-    branches: [neoremote-v19-simples]
+    branches: [neoremote-v20-pesquisa]
     paths:
       - app/**
       - .github/workflows/android.yml
@@ -40,11 +40,11 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | head -20
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v1.9.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v2.0.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: NeoRemote-APK-v19
-          path: dist/Controle_NeoSanSung_v1.9.apk
+          name: NeoRemote-APK-v20
+          path: dist/Controle_NeoSanSung_v2.0.apk
           if-no-files-found: error
       - name: Preparar virtualização do Android
         run: |
@@ -63,26 +63,35 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            adb install -r dist/Controle_NeoSanSung_v1.9.apk
-            adb shell am start -W -n br.com.neoremote.scan19/br.com.neoremote.MainActivity
+            adb install -r dist/Controle_NeoSanSung_v2.0.apk
+            adb shell am start -W -n br.com.neoremote.scan20/br.com.neoremote.MainActivity
             sleep 3
-            adb shell pidof br.com.neoremote.scan19
+            adb shell pidof br.com.neoremote.scan20
             adb shell uiautomator dump /sdcard/neoremote.xml
             adb shell cat /sdcard/neoremote.xml > /tmp/neoremote.xml
             grep -q 'Conectar automaticamente' /tmp/neoremote.xml
             grep -q 'LIGAR' /tmp/neoremote.xml
             grep -q 'HOME' /tmp/neoremote.xml
             grep -q 'TOUCHPAD' /tmp/neoremote.xml
+            grep -q 'PESQUISAR' /tmp/neoremote.xml
+            ! grep -q 'text="CLICAR"' /tmp/neoremote.xml
+            # Tap the actual search control by its accessibility bounds on the emulator.
+            python -c 'import xml.etree.ElementTree as E,re,subprocess; n=next(n for n in E.parse("/tmp/neoremote.xml").iter("node") if n.get("text")=="PESQUISAR"); a=list(map(int,re.findall(r"[0-9]+",n.get("bounds")))); subprocess.run(["adb","shell","input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2)],check=True)'
+            sleep 2
+            adb shell uiautomator dump /sdcard/keyboard.xml
+            adb shell cat /sdcard/keyboard.xml > /tmp/keyboard.xml
+            grep -q 'Teclado de pesquisa' /tmp/keyboard.xml
+            grep -q 'Digite a pesquisa' /tmp/keyboard.xml
             ! grep -Eqi 'ENTRADAS|Reprodução|Teclado numérico' /tmp/neoremote.xml
       - name: Publicar APK validado na branch da versão
         if: github.event_name == 'push'
         run: |
           mkdir -p downloads
-          cp dist/Controle_NeoSanSung_v1.9.apk downloads/Controle_NeoSanSung_v1.9.apk
+          cp dist/Controle_NeoSanSung_v2.0.apk downloads/Controle_NeoSanSung_v2.0.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f downloads/Controle_NeoSanSung_v1.9.apk
+          git add -f downloads/Controle_NeoSanSung_v2.0.apk
           if ! git diff --cached --quiet; then
-            git commit -m "Publish verified NeoRemote 1.9 APK"
-            git push origin HEAD:neoremote-v19-simples
+            git commit -m "Publish verified NeoRemote 2.0 APK"
+            git push origin HEAD:neoremote-v20-pesquisa
           fi

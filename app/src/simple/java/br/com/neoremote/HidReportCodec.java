@@ -14,7 +14,8 @@ final class HidReportCodec {
         final int id; final byte[] bytes;
         Report(int id,byte[] bytes){this.id=id;this.bytes=bytes;}
     }
-    private static Report keyboard(int usage){byte[] data=new byte[8];data[2]=(byte)usage;return new Report(KEYBOARD,data);}
+    private static Report keyboard(int usage){return keyboardModified(0,usage);}
+    static Report keyboardModified(int modifiers,int usage){byte[] data=new byte[8];data[0]=(byte)modifiers;data[2]=(byte)usage;return new Report(KEYBOARD,data);}
     private static Report consumer(int usage){return new Report(CONSUMER,new byte[]{(byte)usage,(byte)(usage>>>8)});}
     static byte[] neutral(int id){switch(id){case KEYBOARD:return new byte[8];case MOUSE:return new byte[4];case CONSUMER:return new byte[2];default:return null;}}
     private static byte relative(int value){return (byte)Math.max(-127,Math.min(127,value));}
