@@ -22,3 +22,18 @@ OK: Resposta a ping
 OK: Tecla transmitida ao transporte simulado
 OK: Sessão encerra ao desconectar
 Total: 23 verificações aprovadas (simuladas; não em uma TV real).
+Simulated ADB handshake, authorization exchange and volume-key command passed.
+OK: identidade CloudWalker plausível
+OK: identidade insuficiente rejeitada
+OK: página HTTP genérica rejeitada
+OK: CVTE VOL+ protobuf binário esperado
+OK: CVTE Entrada (keycode 178)
+OK: tecla fora da lista rejeitada
+OK: portas das famílias de protocolo
+OK: portas são indícios, não confirmação
+OK: identificação HTTP somente leitura
+OK: CloudWalker tecla VOL+
+OK: CVTE abertura WebSocket
+OK: WebSocket binário mascarado
+OK: payload CVTE recebido pelo servidor simulado
+Total Wisdom Share: 13 verificações aprovadas (simulação).

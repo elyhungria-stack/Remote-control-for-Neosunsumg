@@ -21,10 +21,16 @@ final class LanWebSocket implements AutoCloseable {
         byte[] sha=MessageDigest.getInstance("SHA-256").digest(c.getEncoded());StringBuilder b=new StringBuilder();for(byte v:sha)b.append(String.format(Locale.ROOT,"%02X",v&255));return b.toString();
     }
     LanWebSocket(String host,int port,String path,boolean tls,String expectedPin)throws Exception{
+        this(host,port,path,tls,expectedPin,40000);
+    }
+    LanWebSocket(String host,int port,String path,boolean tls,String expectedPin,int timeoutMs)throws Exception{
+        this(host,port,path,tls,expectedPin,timeoutMs,new Socket());
+    }
+    LanWebSocket(String host,int port,String path,boolean tls,String expectedPin,int timeoutMs,Socket raw)throws Exception{
         LocalNetwork.validate(host);if(port<1||port>65535||path==null||!path.startsWith("/")||path.length()>4096||path.matches("(?s).*[\\r\\n ].*"))throw new IOException("Endereço de controle inválido.");
-        Socket raw=new Socket();Socket connected=raw;
+        Socket connected=raw;
         try{
-            raw.connect(new InetSocketAddress(host,port),2500);raw.setSoTimeout(40000);
+            if(!raw.isConnected())raw.connect(new InetSocketAddress(host,port),2500);raw.setSoTimeout(timeoutMs);
             if(tls){
                 X509TrustManager tm=new X509TrustManager(){
                     public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
@@ -49,6 +55,7 @@ final class LanWebSocket implements AutoCloseable {
     }
     void timeout(int ms)throws IOException{socket.setSoTimeout(ms);}
     synchronized void sendText(String value)throws IOException{frame(1,value.getBytes(StandardCharsets.UTF_8));}
+    synchronized void sendBinary(byte[] bytes)throws IOException{frame(2,bytes);}
     private synchronized void frame(int opcode,byte[] bytes)throws IOException{
         if(closed||socket.isClosed())throw new IOException("Conexão fechada.");
         if(bytes.length>262144)throw new IOException("Mensagem longa.");
@@ -57,7 +64,8 @@ final class LanWebSocket implements AutoCloseable {
         else{out.write(0x80|127);for(int i=7;i>=0;i--)out.write((int)(((long)bytes.length>>>(8*i))&255));}
         byte[] mask=new byte[4];random.nextBytes(mask);out.write(mask);byte[] b=bytes.clone();for(int i=0;i<b.length;i++)b[i]^=mask[i&3];out.write(b);out.flush();
     }
-    String readText()throws IOException{
+    String readText()throws IOException{return readMessage(false);}
+    private String readMessage(boolean allowBinary)throws IOException{
         ByteArrayOutputStream message=new ByteArrayOutputStream();int initial=0;
         for(int n=0;n<128;n++){
             int a=in.read(),b=in.read();if(a<0||b<0)throw new EOFException("TV desconectada.");
@@ -73,10 +81,10 @@ final class LanWebSocket implements AutoCloseable {
             if(op==1||op==2){if(initial!=0)throw new IOException("Quadro inesperado.");initial=op;}
             else if(op!=0||initial==0)throw new IOException("Quadro inesperado.");
             if(message.size()+size>262144)throw new IOException("Mensagem longa.");message.write(bytes);
-            if(fin){if(initial!=1)throw new IOException("Mensagem não textual.");return new String(message.toByteArray(),StandardCharsets.UTF_8);}
+            if(fin){if(initial!=1&&!allowBinary)throw new IOException("Mensagem não textual.");return new String(message.toByteArray(),StandardCharsets.UTF_8);}
         }
         throw new IOException("Resposta incompleta.");
     }
-    void startDrain(){Thread t=new Thread(()->{try{timeout(0);while(!closed)readText();}catch(Exception e){close();}},"neo-tv-ws");t.setDaemon(true);t.start();}
+    void startDrain(){Thread t=new Thread(()->{try{timeout(0);while(!closed)readMessage(true);}catch(Exception e){close();}},"neo-tv-ws");t.setDaemon(true);t.start();}
     public void close(){closed=true;try{socket.close();}catch(Exception ignored){}}
 }

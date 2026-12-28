@@ -11,6 +11,7 @@ final class SmartTvFingerprint {
         final Set<Integer> open=new LinkedHashSet<>();
         final List<String> signals=new ArrayList<>();
         boolean reachable,androidReady,rokuConfirmed;
+        WisdomServices.Report wisdom;
         String adbStatus="não confirmado";
         String name="",kind="Tipo não identificado",protocol="Não identificado";
         int score,nameScore;
@@ -27,7 +28,7 @@ final class SmartTvFingerprint {
             return "IP: "+ip+"\nNome: "+(name.isEmpty()?"Não anunciado":name)+"\nTipo: "+kind+
                     "\nProtocolo: "+protocol+"\nPortas abertas: "+portList()+
                     "\nADB 5555: "+adbStatus+"\nAndroid TV 6466/6467: "+(androidReady?"ambas abertas":"não confirmado")+
-                    (signals.isEmpty()?"":"\nEvidências: "+evidence());
+                    (signals.isEmpty()?"":"\nEvidências: "+evidence())+(wisdom==null?"":"\n\n"+wisdom.detail());
         }
         private static String clean(String s){s=s.replaceAll("[\\p{Cntrl}]"," ").trim();return s.length()>180?s.substring(0,180):s;}
     }
@@ -43,6 +44,15 @@ final class SmartTvFingerprint {
             if(focused&&port==5555)continue;
             int state=ScanController.probe(ip,port);
             if(state>0)r.reachable=true;if(state==2)r.open.add(port);
+        }
+        if(focused){
+            r.wisdom=WisdomServices.inspect(ip);
+            r.open.addAll(r.wisdom.open);
+            if(!r.wisdom.open.isEmpty()||r.wisdom.refused>0)r.reachable=true;
+            if(!r.wisdom.cloudWalker.isEmpty())r.identify(r.wisdom.cloudWalker,90,"CloudWalker TV provável","CloudWalker HTTP",95,"5511 /tvInfo retornou identificação");
+            if(r.wisdom.cvteSocket)r.identify("",0,"Possível placa CVTE","CVTE/Bytello experimental",75,"8125 aceitou WebSocket (comandos não verificados)");
+            if(r.wisdom.eshareHint())r.identify("",0,"Possível receptor EShare","EShare indício",42,"Portas documentadas EShare");
+            if(r.wisdom.mhHint())r.identify("",0,"Possível receptor MHShare","MHShare indício",41,"Portas documentadas MAXHUB");
         }
         if(!r.reachable)r.reachable=ScanController.reachable(ip);
         r.androidReady=r.open.contains(6466)&&r.open.contains(6467);

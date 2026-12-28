@@ -7,12 +7,17 @@ import java.util.*;
 final class LanHttp {
     static final class Reply { final int code; final String body; Reply(int c,String b){code=c;body=b;} }
     static Reply post(String ip,int port,String path,Map<String,String> headers,String body)throws IOException{
+        return request("POST",ip,port,path,headers,body,new Socket());
+    }
+    static Reply get(String ip,int port,String path)throws IOException { return get(ip,port,path,new Socket()); }
+    static Reply get(String ip,int port,String path,Socket socket)throws IOException{return request("GET",ip,port,path,Collections.emptyMap(),"",socket);}
+    private static Reply request(String method,String ip,int port,String path,Map<String,String> headers,String body,Socket socket)throws IOException{
         LocalNetwork.validate(ip);
         if(port<1||port>65535||path==null||!path.startsWith("/")||path.length()>2048||path.matches("(?s).*[\\r\\n ].*"))throw new IOException("Endereço de serviço inválido.");
         byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
-        try(Socket s=new Socket()){
-            s.connect(new InetSocketAddress(ip,port),2000);s.setSoTimeout(4500);
-            StringBuilder h=new StringBuilder("POST "+path+" HTTP/1.1\r\nHost: "+ip+":"+port+"\r\nConnection: close\r\nAccept-Encoding: identity\r\nContent-Length: "+bytes.length+"\r\n");
+        try(Socket s=socket){
+            if(!s.isConnected())s.connect(new InetSocketAddress(ip,port),2000);s.setSoTimeout(4500);
+            StringBuilder h=new StringBuilder(method+" "+path+" HTTP/1.1\r\nHost: "+ip+":"+port+"\r\nConnection: close\r\nAccept-Encoding: identity\r\nContent-Length: "+bytes.length+"\r\n");
             for(Map.Entry<String,String> e:headers.entrySet()){
                 if(!e.getKey().matches("[A-Za-z0-9-]+")||e.getValue().matches("(?s).*[\\r\\n].*"))throw new IOException("Cabeçalho inválido.");
                 h.append(e.getKey()).append(": ").append(e.getValue()).append("\r\n");
