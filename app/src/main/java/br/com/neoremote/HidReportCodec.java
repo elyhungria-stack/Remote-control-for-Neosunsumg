@@ -19,6 +19,13 @@ final class HidReportCodec {
     static byte[] neutral(int id){switch(id){case KEYBOARD:return new byte[8];case MOUSE:return new byte[4];case CONSUMER:return new byte[2];default:return null;}}
     private static byte relative(int value){return (byte)Math.max(-127,Math.min(127,value));}
     static byte[] mouse(int buttons,int x,int y,int wheel){return new byte[]{(byte)(buttons&7),relative(x),relative(y),relative(wheel)};}
+    static Report menuNavigation(int code){
+        switch(code){case 19:return consumer(0x42);case 20:return consumer(0x43);case 21:return consumer(0x44);case 22:return consumer(0x45);case 23:return consumer(0x41);default:return null;}
+    }
+    static Report rightClick(){return new Report(MOUSE,mouse(2,0,0,0));}
+    static Report escape(){return keyboard(0x29);}
+    static Report menuEscape(){return consumer(0x46);}
+    static Report homeShortcut(){byte[] data=new byte[8];data[0]=8;data[2]=0x28;return new Report(KEYBOARD,data);}
     static Report key(int code){
         if(code==7)return keyboard(0x27);
         if(code>=8&&code<=16)return keyboard(0x1e+code-8);
@@ -41,6 +48,13 @@ final class HidReportCodec {
             case 90:return consumer(0xb3);
             case 26:return consumer(0x30);
             case 165:return consumer(0x60);
+            case 86:return consumer(0xb7);
+            case 87:return consumer(0xb5);
+            case 88:return consumer(0xb6);
+            case 183:return consumer(0x69);
+            case 184:return consumer(0x6a);
+            case 185:return consumer(0x6c);
+            case 186:return consumer(0x6b);
             default:return null;
         }
     }

@@ -34,7 +34,8 @@ public final class MainActivity extends Activity {
     private boolean discoveredAdb;
     private Button adbDirect, btConnect, btDisconnect;
     private BtHidController bluetooth;
-    private TextView btStatus, touchpad;
+    private TextView btStatus, touchpad, inputGuide, navLabel;
+    private static final int NAV_CURSOR=0,NAV_CONSUMER=1,NAV_KEYBOARD=2;
     private static final String[] PROTOCOLS={"Automático (recomendado)","Android TV / Google TV","Roku","Samsung Tizen","LG webOS","Sony BRAVIA","Wisdom Share / Android ADB","DLNA (volume e mudo)","CVTE / Bytello (experimental)","CloudWalker (experimental)"};
     private static final int AUTO=0,ANDROID=1,ROKU=2,SAMSUNG=3,LG=4,SONY=5,ADB=6,DLNA=7,CVTE=8,CLOUD=9;
     private SmartTvFingerprint.Result lastFingerprint;
@@ -56,15 +57,66 @@ public final class MainActivity extends Activity {
     private void weighted(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(52),1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(v,p);}
     private Button key(String label,int code){Button b=button(label,false,()->sendKey(code));keyButtons.add(b);return b;}
     private void keyRow(LinearLayout p,String[] labels,int[] codes){LinearLayout r=row();for(int i=0;i<labels.length;i++){if(codes[i]<0){weighted(r,new View(this));}else weighted(r,key(labels[i],codes[i]));}add(p,r);}
-    private void build(){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);root=vertical();root.setPadding(dp(16),dp(18),dp(16),dp(24));scroll.addView(root);setContentView(scroll);
+    private Button remoteAction(String label,int color,int size,int minHeight,Runnable action){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(size);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        b.setTextColor(color==0xffEAB308?0xff111827:WHITE);b.setGravity(Gravity.CENTER);b.setMinHeight(dp(minHeight));
+        b.setPadding(dp(4),dp(8),dp(4),dp(8));b.setBackgroundTintList(null);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),bg(color,16),null));
+        b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);action.run();});keyButtons.add(b);return b;
+    }
+    private Button remoteKey(String label,int code,int color,int size,int height){
+        Button b=remoteAction(label,color,size,height,()->sendKey(code));
+        if(code==25)b.setContentDescription("Diminuir volume");else if(code==24)b.setContentDescription("Aumentar volume");
+        else if(code==19)b.setContentDescription("Cima");else if(code==20)b.setContentDescription("Baixo");else if(code==21)b.setContentDescription("Esquerda");else if(code==22)b.setContentDescription("Direita");
+        else if(code>=183&&code<=186)b.setContentDescription(new String[]{"A vermelho","B verde","C amarelo","D azul"}[code-183]);
+        return b;
+    }
+    private void remoteWeight(LinearLayout r,View v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(3),dp(3),dp(3),dp(3));r.addView(v,p);}
+    private void pointerClick(){if(bluetooth!=null&&bluetooth.isReady())bluetooth.click();else Toast.makeText(this,"Conecte por Bluetooth para clicar.",Toast.LENGTH_SHORT).show();}
+    private void updateNavLabel(){
+        int mode=prefs.getInt("nav_mode",NAV_CURSOR);
+        navLabel.setText(mode==NAV_CURSOR?"Setas: mover cursor · OK: clicar":mode==NAV_CONSUMER?"Setas: navegação de menu (teste)":"Setas: teclado (modo 1.7)");
+    }
+    private void navigationOptions(){
+        String[] modes={"Mover cursor e clicar (recomendado)","Navegação de menu (teste Bluetooth HID)","Setas e Enter do teclado (modo 1.7)"};
+        new AlertDialog.Builder(this).setTitle("Modo de navegação").setSingleChoiceItems(modes,prefs.getInt("nav_mode",NAV_CURSOR),(d,w)->{prefs.edit().putInt("nav_mode",w).apply();updateNavLabel();d.dismiss();}).setNegativeButton("Cancelar",null).show();
+    }
+    private void homeOptions(){
+        String[] modes={"Atalho de teclado Meta + Enter (teste)","HOME HID do modo 1.7"};
+        new AlertDialog.Builder(this).setTitle("Escolher comando HOME").setSingleChoiceItems(modes,prefs.getInt("home_mode",0),(d,w)->{prefs.edit().putInt("home_mode",w).apply();d.dismiss();}).setNegativeButton("Cancelar",null).show();
+    }
+    private void backOptions(){
+        String[] modes={"Clique direito do mouse (teste)","Escape do teclado (teste)","Sair de menu HID (teste)","Voltar do modo 1.7"};
+        new AlertDialog.Builder(this).setTitle("Escolher comando Voltar").setSingleChoiceItems(modes,prefs.getInt("back_mode",0),(d,w)->{prefs.edit().putInt("back_mode",w).apply();d.dismiss();}).setNegativeButton("Cancelar",null).show();
+    }
+    private void showInputs(){
+        final LinearLayout choices=vertical();choices.setPadding(dp(14),dp(6),dp(14),dp(6));
+        final AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Escolher entrada").setView(choices).setNegativeButton("Cancelar",null).create();
+        String[] sources={"HOME — Smart TV","HDMI 1","HDMI 2","AV"};
+        for(String source:sources){
+            Button b=button(source,true,()->{});b.setTextSize(22);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setMinHeight(dp(62));b.setOnClickListener(v->{dialog.dismiss();guideInput(source);});add(choices,b);gap(choices,5);
+        }
+        TextView note=text("A seleção de HDMI e AV é assistida: confirme a fonte na tela da TV com o touchpad.",15,WHITE,false);add(choices,note);
+        dialog.show();
+    }
+    private void guideInput(String source){
+        if(source.startsWith("HOME")){sendKey(3);return;}
+        if(bluetooth==null||!bluetooth.isReady()){
+            if(bluetooth==null&&(session!=null||extra!=null||rokuHost!=null))sendKey(178);
+            else Toast.makeText(this,"Conecte por Bluetooth para selecionar a entrada.",Toast.LENGTH_SHORT).show();
+        }
+        inputGuide.setText("ENTRADA: "+source+"\nNa TV, abra o ícone de entradas (quadrado com seta). Use o touchpad para selecionar "+source+". Se não estiver visível, tente HOME ou MENU. Toque neste aviso para fechar.");
+        inputGuide.setVisibility(View.VISIBLE);inputGuide.post(()->inputGuide.requestRectangleOnScreen(new android.graphics.Rect(0,0,inputGuide.getWidth(),inputGuide.getHeight()),false));
+    }
+    private void build(){ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);root=vertical();root.setPadding(dp(10),dp(12),dp(10),dp(20));scroll.addView(root);setContentView(scroll);
         scroll.setOnApplyWindowInsetsListener((v,in)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=in.getInsets(android.view.WindowInsets.Type.systemBars());scroll.setPadding(0,bars.top,0,bars.bottom);}return in;});
-        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.7",30,WHITE,true));titles.addView(text("Smart TVs · Bluetooth e Wi-Fi",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",12,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);
+        LinearLayout header=row();LinearLayout titles=vertical();titles.addView(text("NeoRemote 1.8",30,WHITE,true));titles.addView(text("Controle acessível · Bluetooth",14,MUTED,false));header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));indicator=text("● Offline",14,MUTED,true);header.addView(indicator);add(root,header);gap(root,18);
         LinearLayout bt=panel();add(bt,text("Bluetooth",19,WHITE,true));gap(bt,6);
-        btStatus=text("Controle a TV sem IP e sem aplicativo receptor. Na TV, selecione Celular em Tipo de acessório.",14,MUTED,false);add(bt,btStatus);gap(bt,10);
-        btConnect=button("Conectar por Bluetooth",true,this::startBluetooth);add(bt,btConnect);
-        btDisconnect=button("Desconectar Bluetooth",false,this::disconnect);add(bt,btDisconnect);gap(root,10);
+        btStatus=text("Conecte uma vez. O controle lembrará sua TV e tentará reconectar quando ela ligar.",17,WHITE,false);add(bt,btStatus);gap(bt,10);
+        btConnect=button("Conectar automaticamente",true,this::startBluetooth);btConnect.setTextSize(20);btConnect.setTypeface(Typeface.DEFAULT,Typeface.BOLD);btConnect.setMinHeight(dp(58));add(bt,btConnect);
+        btDisconnect=button("Desconectar",false,this::disconnect);btDisconnect.setTextSize(17);btDisconnect.setVisibility(View.GONE);add(bt,btDisconnect);gap(root,10);
         LinearLayout mainRoot=root;LinearLayout wifi=vertical();
-        Button wifiToggle=button("Mostrar opções Wi-Fi",false,()->{});wifiToggle.setOnClickListener(v->{boolean show=wifi.getVisibility()!=View.VISIBLE;wifi.setVisibility(show?View.VISIBLE:View.GONE);wifiToggle.setText(show?"Ocultar opções Wi-Fi":"Mostrar opções Wi-Fi");});add(root,wifiToggle);gap(root,10);add(root,wifi);wifi.setVisibility(View.GONE);root=wifi;
+        Button wifiToggle=button("Mostrar opções Wi-Fi",false,()->{});wifiToggle.setOnClickListener(v->{boolean show=wifi.getVisibility()!=View.VISIBLE;wifi.setVisibility(show?View.VISIBLE:View.GONE);wifiToggle.setText(show?"Ocultar opções Wi-Fi":"Mostrar opções Wi-Fi");});wifi.setVisibility(View.GONE);root=wifi;
         Button networkScan=button("Escanear aparelhos da rede",true,()->{});ScanController scanner=new ScanController(this,networkScan);networkScan.setOnClickListener(scanner);add(root,networkScan);gap(root,6);add(root,button("Identificar minha TV (modo guiado)",false,scanner::startGuided));gap(root,12);
         LinearLayout net=panel();add(net,text("Conexão com a TV",19,WHITE,true));gap(net,5);status=text("Conecte o celular e a televisão à mesma rede Wi-Fi. Escaneie a rede ou informe o IP.",14,MUTED,false);add(net,status);gap(net,12);
         ip=new EditText(this);ip.setSingleLine(true);ip.setHint("IP da TV (ex.: 192.168.1.105)");ip.setTextColor(WHITE);ip.setHintTextColor(MUTED);ip.setInputType(android.text.InputType.TYPE_CLASS_PHONE);ip.setText(prefs.getString("last_ip",""));ip.setPadding(dp(12),dp(10),dp(12),dp(10));ip.setBackground(bg(BG,10));add(net,ip);gap(net,9);
@@ -72,12 +124,31 @@ public final class MainActivity extends Activity {
         protocolPicker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,PROTOCOLS);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);protocolPicker.setAdapter(adapter);protocolPicker.setBackground(bg(KEY,10));protocolPicker.setPadding(dp(10),dp(8),dp(10),dp(8));add(net,protocolPicker);gap(net,7);
         adbDirect=button("Testar Wisdom Share (novo)",true,()->{if(busy)return;protocolPicker.setSelection(AUTO);testIp();});add(net,adbDirect);gap(net,9);
         LinearLayout a=row();find=button("Buscar TV",false,()->scanner.onClick(null));probe=button("Testar IP",false,this::testIp);weighted(a,find);weighted(a,probe);add(net,a);devices=vertical();add(net,devices);LinearLayout b=row();pair=button("Autorizar / parear",true,this::startPair);connect=button("Conectar",false,this::startConnect);weighted(b,pair);weighted(b,connect);add(net,b);disconnect=button("Desconectar",false,this::disconnect);add(net,disconnect);diagnostics=text("",13,MUTED,false);gap(net,8);add(net,diagnostics);gap(net,6);add(net,button("Copiar diagnóstico",false,()->{android.content.ClipboardManager cm=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Diagnóstico NeoRemote",status.getText()+"\n"+diagnostics.getText()));Toast.makeText(this,"Diagnóstico copiado",Toast.LENGTH_SHORT).show();}));gap(root,16);root=mainRoot;
-        LinearLayout remote=panel();LinearLayout head=row();TextView ttl=text("Controle",19,WHITE,true);head.addView(ttl,new LinearLayout.LayoutParams(0,-2,1));Button power=key("⏻ Energia",26);head.addView(power,new LinearLayout.LayoutParams(dp(115),dp(48)));add(remote,head);gap(remote,8);keyRow(remote,new String[]{"Entrada","Início","Voltar"},new int[]{178,3,4});gap(remote,8);
-        keyRow(remote,new String[]{"","▲",""},new int[]{-1,19,-1});keyRow(remote,new String[]{"◀","OK","▶"},new int[]{21,23,22});keyRow(remote,new String[]{"","▼",""},new int[]{-1,20,-1});gap(remote,9);
-        touchpad=text("Touchpad Bluetooth\nDeslize para mover · toque para clicar",15,WHITE,false);touchpad.setGravity(Gravity.CENTER);touchpad.setBackground(bg(KEY,14));touchpad.setContentDescription("Touchpad Bluetooth. Deslize para mover o cursor ou toque para clicar.");remote.addView(touchpad,new LinearLayout.LayoutParams(-1,dp(150)));touchpad.setVisibility(View.GONE);touchpad.setOnTouchListener(new View.OnTouchListener(){
+        LinearLayout remote=panel();
+        add(remote,text("Controle remoto",23,WHITE,true));gap(remote,8);
+        LinearLayout powerRow=row();
+        remoteWeight(powerRow,remoteKey("⏻\nDESLIGAR",26,0xffB91C1C,21,78));
+        remoteWeight(powerRow,remoteAction("ENTRADAS",0xff1D60A5,21,78,this::showInputs));
+        add(remote,powerRow);
+        LinearLayout mainKeys=row();
+        remoteWeight(mainKeys,remoteKey("HOME\nSmart TV",3,0xff146B46,21,76));
+        remoteWeight(mainKeys,remoteKey("MENU",82,0xff34475A,23,76));
+        add(remote,mainKeys);gap(remote,8);
+        add(remote,text("VOLUME",18,WHITE,true));
+        LinearLayout sound=row();
+        remoteWeight(sound,remoteKey("−",25,0xff34475A,38,72));
+        remoteWeight(sound,remoteKey("MUDO",164,0xff34475A,20,72));
+        remoteWeight(sound,remoteKey("+",24,0xff34475A,38,72));
+        add(remote,sound);gap(remote,12);
+        inputGuide=text("",18,WHITE,true);inputGuide.setPadding(dp(10),dp(10),dp(10),dp(10));
+        inputGuide.setBackground(bg(0xff244B6D,12));inputGuide.setOnClickListener(v->v.setVisibility(View.GONE));inputGuide.setVisibility(View.GONE);add(remote,inputGuide);
+        touchpad=text("TOUCHPAD\nDeslize para mover\nToque para clicar",22,WHITE,true);touchpad.setGravity(Gravity.CENTER);touchpad.setBackground(bg(0xff263A50,18));touchpad.setContentDescription("Touchpad Bluetooth. Deslize para mover o cursor ou toque para clicar.");remote.addView(touchpad,new LinearLayout.LayoutParams(-1,dp(176)));touchpad.setVisibility(View.VISIBLE);touchpad.setOnTouchListener(new View.OnTouchListener(){
             float lastX,lastY,startX,startY,restX,restY;boolean moved;
             public boolean onTouch(View v,MotionEvent e){
-                BtHidController c=bluetooth;if(c==null||!c.isReady())return false;
+                BtHidController c=bluetooth;if(c==null||!c.isReady()){
+                    if(e.getActionMasked()==MotionEvent.ACTION_DOWN)Toast.makeText(MainActivity.this,"Conecte por Bluetooth para usar o touchpad.",Toast.LENGTH_SHORT).show();
+                    return true;
+                }
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN: lastX=startX=e.getX();lastY=startY=e.getY();restX=restY=0;moved=false;v.getParent().requestDisallowInterceptTouchEvent(true);return true;
                     case MotionEvent.ACTION_MOVE:
@@ -90,10 +161,36 @@ public final class MainActivity extends Activity {
                 }
             }
         });gap(remote,8);
-        keyRow(remote,new String[]{"VOL +","Mudo","CH +"},new int[]{24,164,166});keyRow(remote,new String[]{"VOL −","Menu","CH −"},new int[]{25,82,167});keyRow(remote,new String[]{"⏪","Reprod./Pausa","⏩"},new int[]{89,85,90});gap(remote,13);add(remote,text("Teclado numérico",15,MUTED,true));keyRow(remote,new String[]{"1","2","3"},new int[]{8,9,10});keyRow(remote,new String[]{"4","5","6"},new int[]{11,12,13});keyRow(remote,new String[]{"7","8","9"},new int[]{14,15,16});keyRow(remote,new String[]{"","0","Info"},new int[]{-1,7,165});gap(root,12);TextView note=text("O serviço da TV pode não aceitar todos os botões. Ligar a TV em standby depende do fabricante.",12,MUTED,false);add(root,note);
+        LinearLayout clicks=row();
+        remoteWeight(clicks,remoteAction("CLICAR",0xff146B46,21,62,this::pointerClick));
+        remoteWeight(clicks,remoteKey("VOLTAR",4,0xff34475A,21,62));add(remote,clicks);gap(remote,8);
+        navLabel=text("",17,MUTED,true);add(remote,navLabel);updateNavLabel();
+        LinearLayout up=row();remoteWeight(up,new View(this));remoteWeight(up,remoteKey("▲",19,0xff34475A,33,65));remoteWeight(up,new View(this));add(remote,up);
+        LinearLayout mid=row();remoteWeight(mid,remoteKey("◀",21,0xff34475A,33,65));remoteWeight(mid,remoteKey("OK",23,0xff146B46,26,65));remoteWeight(mid,remoteKey("▶",22,0xff34475A,33,65));add(remote,mid);
+        LinearLayout down=row();remoteWeight(down,new View(this));remoteWeight(down,remoteKey("▼",20,0xff34475A,33,65));remoteWeight(down,new View(this));add(remote,down);gap(remote,12);
+        add(remote,text("Reprodução",20,WHITE,true));
+        LinearLayout media1=row();remoteWeight(media1,remoteKey("⏪\nRetroceder",89,0xff34475A,16,76));remoteWeight(media1,remoteKey("▶ / Ⅱ\nPlay/Pausa",85,0xff146B46,16,76));remoteWeight(media1,remoteKey("⏩\nAvançar",90,0xff34475A,16,76));add(remote,media1);
+        LinearLayout media2=row();remoteWeight(media2,remoteKey("⏮\nAnterior",88,0xff34475A,18,70));remoteWeight(media2,remoteKey("⏹\nParar",86,0xff34475A,18,70));remoteWeight(media2,remoteKey("⏭\nPróximo",87,0xff34475A,18,70));add(remote,media2);gap(remote,12);
+        LinearLayout colors=row();remoteWeight(colors,remoteKey("A",183,0xffB91C1C,22,60));remoteWeight(colors,remoteKey("B",184,0xff146B46,22,60));remoteWeight(colors,remoteKey("C",185,0xffEAB308,22,60));remoteWeight(colors,remoteKey("D",186,0xff1D60A5,22,60));add(remote,colors);
+        gap(remote,10);
+        LinearLayout numbers=vertical();numbers.setVisibility(View.GONE);
+        Button numberToggle=button("123  ·  Teclado numérico",false,()->{});numberToggle.setTextSize(19);
+        numberToggle.setOnClickListener(v->{boolean show=numbers.getVisibility()!=View.VISIBLE;numbers.setVisibility(show?View.VISIBLE:View.GONE);numberToggle.setText(show?"Ocultar teclado numérico":"123  ·  Teclado numérico");});
+        add(remote,numberToggle);add(remote,numbers);
+        for(int i=0;i<3;i++){LinearLayout nr=row();for(int j=0;j<3;j++){int digit=i*3+j+1;remoteWeight(nr,remoteKey(""+digit,7+digit,0xff34475A,24,58));}add(numbers,nr);}
+        LinearLayout zero=row();remoteWeight(zero,new View(this));remoteWeight(zero,remoteKey("0",7,0xff34475A,24,58));remoteWeight(zero,remoteKey("INFO",165,0xff34475A,19,58));add(numbers,zero);
+        gap(root,12);
+        LinearLayout settings=panel();add(settings,text("Configurações",20,WHITE,true));gap(settings,6);
+        Button chooseTv=button("Escolher TV / parear",false,this::startBluetoothManual);chooseTv.setTextSize(17);add(settings,chooseTv);
+        Button homeModeButton=button("Testar alternativas de HOME",false,this::homeOptions);homeModeButton.setTextSize(17);add(settings,homeModeButton);
+        Button navModeButton=button("Modo das setas e botão OK",false,this::navigationOptions);navModeButton.setTextSize(17);add(settings,navModeButton);
+        Button backModeButton=button("Testar alternativas de Voltar",false,this::backOptions);backModeButton.setTextSize(17);add(settings,backModeButton);
+        Button btHelp=button("Ajuda nas entradas / HOME",false,()->new AlertDialog.Builder(this).setTitle("Entradas na TV").setMessage("AV e HDMI usam seleção assistida. Na tela da TV, abra o ícone de entradas (quadrado com seta) e selecione a fonte com o touchpad. Se não estiver visível, tente HOME, ou o MENU da TV. A troca direta de entrada por Bluetooth ainda não está confirmada.").setPositiveButton("Entendi",null).show());btHelp.setTextSize(17);add(settings,btHelp);
+        add(settings,wifiToggle);add(settings,wifi);
+        gap(root,8);add(root,text("Touchpad, volume, desligar e menu confirmados na 1.7. Mantenha o app aberto para reconectar. As demais teclas dependem da TV.",14,MUTED,false));
     }
-    private void setControls(boolean enabled){for(Button b:keyButtons){b.setEnabled(true);b.setAlpha(enabled?1f:.78f);}indicator.setText(enabled?"● Conectado":"● Offline");indicator.setTextColor(enabled?TEAL:MUTED);}
-    private void setBusy(boolean value){busy=value;btConnect.setEnabled(!value);btDisconnect.setEnabled(!value&&bluetooth!=null);pair.setEnabled(!value);connect.setEnabled(!value);probe.setEnabled(!value);find.setEnabled(!value&&!scanning);disconnect.setEnabled(!value&&(session!=null||rokuHost!=null||extra!=null||bluetooth!=null));protocolPicker.setEnabled(!value);adbDirect.setEnabled(!value);}
+    private void setControls(boolean enabled){for(Button b:keyButtons){b.setEnabled(true);b.setAlpha(1f);}indicator.setText(enabled?"● Conectado":"● Offline");indicator.setTextColor(enabled?TEAL:MUTED);}
+    private void setBusy(boolean value){busy=value;btConnect.setEnabled(!value);btDisconnect.setEnabled(!value&&bluetooth!=null);btDisconnect.setVisibility(bluetooth!=null?View.VISIBLE:View.GONE);pair.setEnabled(!value);connect.setEnabled(!value);probe.setEnabled(!value);find.setEnabled(!value&&!scanning);disconnect.setEnabled(!value&&(session!=null||rokuHost!=null||extra!=null||bluetooth!=null));protocolPicker.setEnabled(!value);adbDirect.setEnabled(!value);}
     private void say(String message){status.setText(message);}
     private void ui(Runnable r){runOnUiThread(()->{if(!destroyed)r.run();});}
     private String getIp(){try{String value=LocalNetwork.validate(ip.getText().toString());
@@ -135,21 +232,36 @@ public final class MainActivity extends Activity {
     private void discover(){if(scanning)return;scanning=true;setBusy(false);find.setEnabled(false);discovered.clear();devices.removeAllViews();resolving.clear();say("Buscando o serviço Android TV Remote v2 na sua rede…");discovery=new NsdManager.DiscoveryListener(){public void onDiscoveryStarted(String t){}public void onDiscoveryStopped(String t){ui(()->finishDiscovery());}public void onStartDiscoveryFailed(String t,int e){ui(()->{say("A busca falhou ("+e+"). Digite o IP manualmente.");finishDiscovery();});}public void onStopDiscoveryFailed(String t,int e){ui(()->finishDiscovery());}public void onServiceLost(NsdServiceInfo n){}public void onServiceFound(NsdServiceInfo n){ui(()->{resolving.add(n);resolveNext();});}};try{nsd.discoverServices("_androidtvremote2._tcp.",NsdManager.PROTOCOL_DNS_SD,discovery);handler.postDelayed(()->{if(scanning&&discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(Exception ignored){finishDiscovery();}}},10000);}catch(Exception e){say("Busca indisponível. Informe o IP manualmente.");finishDiscovery();}}
     private void finishDiscovery(){scanning=false;find.setEnabled(!busy);if(discovered.isEmpty())say("Nenhuma TV anunciou o serviço. Tente informar o IP manualmente.");else say("Selecione sua TV e toque em Parear com código.");}
     private void resolveNext(){if(resolveBusy||resolving.isEmpty()||destroyed)return;resolveBusy=true;try{nsd.resolveService(resolving.remove(),new NsdManager.ResolveListener(){public void onResolveFailed(NsdServiceInfo s,int code){ui(()->{resolveBusy=false;resolveNext();});}public void onServiceResolved(NsdServiceInfo s){ui(()->{resolveBusy=false;try{String value=LocalNetwork.validate(s.getHost().getHostAddress());if(!discovered.contains(value)){discovered.add(value);add(devices,button(s.getServiceName()+" · "+value,false,()->{ip.setText(value);say("TV selecionada. Toque em Parear com código.");}));say("Selecione a sua televisão.");}}catch(Exception ignored){}resolveNext();});}});}catch(Exception e){resolveBusy=false;resolveNext();}}
-    private void startBluetooth(){
+    private void startBluetooth(){startBluetoothAuto(true);}
+    private void startBluetoothAuto(boolean interactive){
         if(busy)return;
+        prefs.edit().putBoolean("bt_auto",true).apply();
+        if(bluetooth==null){closeSession();setControls(false);bluetooth=new BtHidController(this);setBusy(false);}
+        bluetooth.startAuto(interactive);
+    }
+    private void startBluetoothManual(){
+        if(busy)return;
+        prefs.edit().putBoolean("bt_auto",false).apply();
         if(bluetooth==null){closeSession();setControls(false);bluetooth=new BtHidController(this);setBusy(false);}
         bluetooth.begin();
     }
+    @Override protected void onResume(){
+        super.onResume();if(prefs==null)return;
+        if(bluetooth!=null)bluetooth.setForeground(true);
+        else if(prefs.getBoolean("bt_auto",false)&&!prefs.getString("bt_last_tv","").isEmpty()&&!busy&&session==null&&extra==null&&rokuHost==null)startBluetoothAuto(false);
+    }
+    @Override protected void onPause(){if(bluetooth!=null)bluetooth.setForeground(false);super.onPause();}
+
     void onBluetoothStatus(BtHidController source,String message,boolean ready){
         if(destroyed||bluetooth!=source)return;
         btStatus.setText(message);setControls(ready);if(ready)indicator.setText("● Bluetooth");
-        touchpad.setVisibility(ready?View.VISIBLE:View.GONE);
+        touchpad.setVisibility(View.VISIBLE);
         setBusy(false);
     }
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(bluetooth!=null)bluetooth.onPermissions(request);}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(bluetooth!=null)bluetooth.onActivityResult(request,result);}
     private void closeSession(){
-        BtHidController bt=bluetooth;bluetooth=null;if(bt!=null){bt.close();btStatus.setText("Bluetooth desconectado. Toque em Conectar por Bluetooth para iniciar.");touchpad.setVisibility(View.GONE);}
+        BtHidController bt=bluetooth;bluetooth=null;if(bt!=null){if(!destroyed)prefs.edit().putBoolean("bt_auto",false).apply();bt.close();btStatus.setText("Bluetooth desconectado. Toque em Conectar por Bluetooth para iniciar.");touchpad.setVisibility(View.VISIBLE);inputGuide.setVisibility(View.GONE);}
         rokuHost=null;ExtraRemote e=extra;extra=null;if(e!=null)e.close();RemoteProtocol old=session;session=null;if(old!=null)old.close();}
     private void startPair(){String host=getIp();if(host==null||busy)return;SmartTvFingerprint.Result f=fingerprintFor(host);
         int selected=protocolPicker.getSelectedItemPosition();if(selected==ADB||selected==CVTE||selected==CLOUD){routeExtra(host,f,selected);return;}if(f==null){testIp();return;}int protocol=chosenProtocol(host,f);
@@ -226,10 +338,19 @@ public final class MainActivity extends Activity {
     }
     private void connectRoku(String host){closeSession();setControls(false);setBusy(true);say("Verificando Roku ECP…");worker.execute(()->{try{String name=RokuRemote.readName(host);ui(()->{rokuHost=host;setControls(true);setBusy(false);say("Roku encontrado: "+name+". Teste os botões; a TV precisa permitir controle por dispositivos móveis.");});}catch(Exception e){ui(()->{setBusy(false);say("Falha Roku: "+error(e));});}});}
     private void connectHost(String host){String pin=prefs.getString("pin:"+host,null);if(pin==null){say("Este IP ainda não foi pareado. Toque em Parear com código.");setBusy(false);return;}closeSession();setControls(false);setBusy(true);say("Conectando ao serviço de controle…");worker.execute(()->{try{TlsIdentity id=new TlsIdentity();SSLSocket s=id.connect(host,6466,pin);s.setSoTimeout(60000);RemoteProtocol p=new RemoteProtocol(s);if(destroyed){p.close();return;}session=p;Thread listener=new Thread(()->p.listen(new RemoteProtocol.Events(){public void ready(String model){ui(()->{if(session!=p)return;setControls(true);setBusy(false);say("Conectado a "+model+". Experimente os botões.");});}public void closed(String problem){ui(()->{if(session!=p)return;session=null;setBusy(false);setControls(false);say("Conexão encerrada: "+problem+". Reconecte com a TV ligada.");});}}),"neo-remote-listener");listener.setDaemon(true);listener.start();}catch(Exception e){ui(()->{say("Falha na conexão: "+error(e));setControls(false);setBusy(false);});}});}
-    private void sendKey(int code){if(bluetooth!=null){bluetooth.press(code);return;}ExtraRemote adapter=extra;
+    private void sendKey(int code){if(bluetooth!=null){
+        if(!bluetooth.isReady()){bluetooth.press(code);Toast.makeText(this,"Conecte à TV primeiro.",Toast.LENGTH_SHORT).show();return;}
+        if(code>=19&&code<=23){
+            int mode=prefs.getInt("nav_mode",NAV_CURSOR);
+            if(mode==NAV_CURSOR){switch(code){case 19:bluetooth.move(0,-45);break;case 20:bluetooth.move(0,45);break;case 21:bluetooth.move(-45,0);break;case 22:bluetooth.move(45,0);break;case 23:bluetooth.click();break;}return;}
+            if(mode==NAV_CONSUMER){bluetooth.pressReport(HidReportCodec.menuNavigation(code));return;}
+        }
+        if(code==4){int mode=prefs.getInt("back_mode",0);if(mode==0){bluetooth.pressReport(HidReportCodec.rightClick());return;}if(mode==1){bluetooth.pressReport(HidReportCodec.escape());return;}if(mode==2){bluetooth.pressReport(HidReportCodec.menuEscape());return;}}
+        if(code==3){if(prefs.getInt("home_mode",0)==0)bluetooth.pressReport(HidReportCodec.homeShortcut());else bluetooth.press(code);inputGuide.setText("HOME: se a TV não mudar de tela, toque na casinha na tela da TV usando o touchpad. Toque neste aviso para fechar.");inputGuide.setVisibility(View.VISIBLE);return;}
+        bluetooth.press(code);return;}ExtraRemote adapter=extra;
         if(adapter!=null){if(!adapter.supports(code)){Toast.makeText(this,"Tecla não disponível neste protocolo.",Toast.LENGTH_SHORT).show();return;}worker.execute(()->{if(extra!=adapter)return;try{adapter.press(code);ui(()->say(adapter.label()+": comando transmitido."));}catch(Exception e){ui(()->{if(extra==adapter)say("Comando não concluído: "+error(e));});}});return;}
         String host=rokuHost;if(host!=null){if(RokuRemote.key(code)==null){Toast.makeText(this,"Tecla indisponível para Roku.",Toast.LENGTH_SHORT).show();return;}worker.execute(()->{if(!host.equals(rokuHost))return;try{RokuRemote.press(host,code);ui(()->say("Roku: comando enviado."));}catch(Exception e){ui(()->say("Roku: "+error(e)));}});return;}RemoteProtocol r=session;if(r==null||!r.isReady()){say("Controle aguardando conexão. Use Bluetooth ou selecione a TV por Wi-Fi.");Toast.makeText(this,"Conecte e pareie a TV antes de enviar comandos.",Toast.LENGTH_LONG).show();return;}worker.execute(()->{try{r.press(code);}catch(Exception e){ui(()->{if(session==r){disconnect();say("Não foi possível enviar o comando: "+error(e));}});}});}
-    private void disconnect(){closeSession();setControls(false);setBusy(false);say("Desconectado. Você pode reconectar quando a TV estiver ligada.");}
+    private void disconnect(){prefs.edit().putBoolean("bt_auto",false).apply();closeSession();setControls(false);setBusy(false);say("Desconectado. Você pode reconectar quando a TV estiver ligada.");}
     @Override protected void onDestroy(){destroyed=true;if(scanning&&discovery!=null){try{nsd.stopServiceDiscovery(discovery);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);closeSession();if(pairing!=null)pairing.close();worker.shutdownNow();super.onDestroy();}
 }
 

@@ -14,6 +14,21 @@ public final class HidReportCodecTest {
         check(Arrays.equals(HidReportCodec.mouse(0,10,-15,0),new byte[]{0,10,-15,0}));
         check(HidReportCodec.key(178)==null);
         check(HidReportCodec.neutral(1).length==8&&HidReportCodec.neutral(2).length==4&&HidReportCodec.neutral(3).length==2&&HidReportCodec.neutral(4)==null);
+        // Regression: preserve exact working 1.7 consumer and mouse reports.
+        check(Arrays.equals(HidReportCodec.key(25).bytes,new byte[]{(byte)0xea,0}));
+        check(Arrays.equals(HidReportCodec.key(26).bytes,new byte[]{0x30,0}));
+        check(Arrays.equals(HidReportCodec.key(82).bytes,new byte[]{0x40,0}));
+        check(Arrays.equals(HidReportCodec.mouse(1,0,0,0),new byte[]{1,0,0,0}));
+        check(Arrays.equals(HidReportCodec.neutral(2),new byte[4]));
+        check(Arrays.equals(HidReportCodec.rightClick().bytes,new byte[]{2,0,0,0}));
+        check(Arrays.equals(HidReportCodec.homeShortcut().bytes,new byte[]{8,0,0x28,0,0,0,0,0}));
+        int[] menuCode={19,20,21,22,23};int[] menuUsage={0x42,0x43,0x44,0x45,0x41};
+        for(int i=0;i<menuCode.length;i++)check(Arrays.equals(HidReportCodec.menuNavigation(menuCode[i]).bytes,new byte[]{(byte)menuUsage[i],0}));
+        int[] colorCode={183,184,185,186};int[] colorUsage={0x69,0x6a,0x6c,0x6b};
+        for(int i=0;i<colorCode.length;i++)check(Arrays.equals(HidReportCodec.key(colorCode[i]).bytes,new byte[]{(byte)colorUsage[i],0}));
+        check(Arrays.equals(HidReportCodec.key(86).bytes,new byte[]{(byte)0xb7,0}));
+        check(Arrays.equals(HidReportCodec.key(87).bytes,new byte[]{(byte)0xb5,0}));
+        check(Arrays.equals(HidReportCodec.key(88).bytes,new byte[]{(byte)0xb6,0}));
         // Parse HID short items and check report lengths are consistent with the encoder.
         int size=0,n=0,id=0;int[] bits=new int[4];byte[] descriptor=HidReportCodec.DESCRIPTOR;
         for(int i=0;i<descriptor.length;){int prefix=descriptor[i++]&255;int len=prefix&3;if(len==3)len=4;int val=0;for(int j=0;j<len;j++)val|=(descriptor[i++]&255)<<(8*j);int type=prefix&0xfc;
