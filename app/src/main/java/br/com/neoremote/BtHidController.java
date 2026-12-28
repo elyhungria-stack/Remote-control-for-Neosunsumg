@@ -182,11 +182,11 @@ final class BtHidController {
     void move(int x,int y){if(ready()&&!sending&&(x!=0||y!=0))send(HidReportCodec.MOUSE,HidReportCodec.mouse(0,x,y,0));}
     void click(){if(ready())enqueue(new HidReportCodec.Report(HidReportCodec.MOUSE,HidReportCodec.mouse(1,0,0,0)));}
     private void enqueue(HidReportCodec.Report report){if(queue.size()>=32)return;queue.add(report);next();}
+    private HidReportCodec.Report activeReport;
     private final Runnable release=()->{
         if(activeReport!=null){send(activeReport.id,HidReportCodec.neutral(activeReport.id));activeReport=null;}
         sending=false;next();
     };
-    private HidReportCodec.Report activeReport;
     private void next(){
         if(sending||queue.isEmpty()||!ready())return;
         activeReport=queue.remove(0);sending=true;
