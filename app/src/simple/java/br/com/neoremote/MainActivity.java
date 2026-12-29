@@ -1,5 +1,7 @@
 package br.com.neoremote;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
@@ -34,6 +36,8 @@ public final class MainActivity extends Activity {
     private static final int BG=0xff101923, PANEL=0xff1A2837, WHITE=0xffF7FAFC, MUTED=0xffD1DDE6;
     private static final int RED=0xffB91C1C, GREEN=0xff146B46, BLUE=0xff24598F, TEAL=0xff57DDD0;
     private static final long KEYBOARD_HOLD_MS=550;
+    private static final int VOICE_PERMISSION=1704;
+    private VoiceInput voice;
     private SharedPreferences prefs;
     private BtHidController bluetooth;
     private boolean destroyed, ready;
@@ -87,6 +91,11 @@ public final class MainActivity extends Activity {
         Button minus=button("VOLUME\n−",BLUE,WHITE,23,83,()->press(25));minus.setContentDescription("Diminuir volume");weight(volume,minus);
         Button plus=button("VOLUME\n+",BLUE,WHITE,23,83,()->press(24));plus.setContentDescription("Aumentar volume");weight(volume,plus);add(remote,volume);
         gap(remote,10);
+        Button mic=button("COMANDO DE VOZ",GREEN,WHITE,23,68,this::startVoice);
+        mic.setContentDescription("Comando de voz. Toque e fale um comando.");
+        mic.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_mic,0,0,0);
+        mic.setCompoundDrawablePadding(dp(8));
+        add(remote,mic);gap(remote,10);
         touchpad=label("TOUCHPAD\nDeslize para mover\nToque para clicar\nSegure para digitar",22,WHITE,true);touchpad.setGravity(Gravity.CENTER);
         touchpad.setBackground(rounded(0xff263A50,18));touchpad.setContentDescription("Touchpad. Deslize para mover o cursor da televisão. Toque para clicar. Segure para selecionar e abrir o teclado.");
         touchpad.setOnClickListener(v->pointerClick());
@@ -126,6 +135,46 @@ public final class MainActivity extends Activity {
         });
         gap(root,10);
         Button options=button("Opções de conexão",PANEL,WHITE,18,52,this::connectionOptions);add(root,options);
+    }
+    private void startVoice(){
+        if(destroyed)return;
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},VOICE_PERMISSION);return;
+        }
+        if(voice!=null)voice.close();
+        voice=new VoiceInput(this,this::executeVoice);voice.open();
+    }
+    private void executeVoice(VoiceCommand command){
+        if(destroyed)return;
+        if(!available()){notConnected();return;}
+        switch(command.action){
+            case VOLUME_UP:press(24);break;
+            case VOLUME_DOWN:press(25);break;
+            case POWER:press(26);break;
+            case BACK:homeBack();break;
+            case CLICK:pointerClick();break;
+            case TYPE:case SEARCH:sendVoiceText(command.text,command.action==VoiceCommand.Action.SEARCH);break;
+            default:return;
+        }
+    }
+    private void sendVoiceText(String original,boolean enter){
+        String text=KeyboardText.unaccent(original);
+        final java.util.List<HidReportCodec.Report> reports;
+        try{reports=KeyboardText.encode(text,enter);}
+        catch(IllegalArgumentException e){Toast.makeText(this,e.getMessage(),Toast.LENGTH_LONG).show();return;}
+        if(!text.equals(original)){
+            new AlertDialog.Builder(this).setTitle("Enviar sem acentos?")
+                .setMessage("O teclado Bluetooth não envia acentos diretamente. Texto reconhecido:\n"+text)
+                .setNegativeButton("Cancelar",null).setPositiveButton("Enviar",(d,w)->dispatchVoiceText(reports)).show();
+        }else dispatchVoiceText(reports);
+    }
+    private void dispatchVoiceText(java.util.List<HidReportCodec.Report> reports){
+        BtHidController controller=bluetooth;
+        if(controller==null||!controller.isReady()){notConnected();return;}
+        boolean accepted=controller.typeReports(reports,ok->{
+            if(!destroyed)Toast.makeText(this,ok?"Texto enviado por Bluetooth. Confira a TV.":"Envio interrompido. Confira o texto na TV.",Toast.LENGTH_LONG).show();
+        });
+        Toast.makeText(this,accepted?"Enviando texto à TV…":"Aguarde o comando atual e tente novamente.",Toast.LENGTH_SHORT).show();
     }
     private boolean available(){return bluetooth!=null&&bluetooth.isReady();}
     private void notConnected(){Toast.makeText(this,"A TV ainda não está conectada. Toque em Conectar automaticamente.",Toast.LENGTH_SHORT).show();}
@@ -220,8 +269,14 @@ public final class MainActivity extends Activity {
         if(bluetooth!=null)bluetooth.setForeground(true);
         else if(prefs.getBoolean("bt_auto",false)&&!prefs.getString("bt_last_tv","").isEmpty())startAuto(false);
     }
-    @Override protected void onPause(){if(bluetooth!=null)bluetooth.setForeground(false);super.onPause();}
-    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);if(bluetooth!=null)bluetooth.onPermissions(request);}
+    @Override protected void onPause(){if(voice!=null)voice.close();if(bluetooth!=null)bluetooth.setForeground(false);super.onPause();}
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){super.onRequestPermissionsResult(request,permissions,results);
+        if(request==VOICE_PERMISSION){
+            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startVoice();
+            else Toast.makeText(this,"Permita o microfone para usar comandos de voz. Os botões continuam funcionando.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        if(bluetooth!=null)bluetooth.onPermissions(request);}
     @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(bluetooth!=null)bluetooth.onActivityResult(request,result);}
-    @Override protected void onDestroy(){destroyed=true;releaseConnection(false);super.onDestroy();}
+    @Override protected void onDestroy(){destroyed=true;if(voice!=null)voice.close();releaseConnection(false);super.onDestroy();}
 }

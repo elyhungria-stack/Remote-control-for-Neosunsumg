@@ -3,8 +3,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
-    <application android:allowBackup="false" android:label="NeoRemote 2.1" android:icon="@drawable/ic_remote" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
+    <application android:allowBackup="false" android:label="NeoRemote 2.2" android:icon="@drawable/ic_remote" android:theme="@style/AppTheme" android:usesCleartextTraffic="false">
         <activity android:name="br.com.neoremote.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
     </application>
 </manifest>

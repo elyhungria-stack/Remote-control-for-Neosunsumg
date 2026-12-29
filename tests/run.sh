@@ -18,3 +18,6 @@ java -cp "$TMP" br.com.neoremote.HidReportCodecTest
 
 "${compiler[@]}" -cp "$TMP" -d "$TMP" app/src/simple/java/br/com/neoremote/KeyboardText.java tests/br/com/neoremote/KeyboardTextTest.java
 java -cp "$TMP" br.com.neoremote.KeyboardTextTest
+
+"${compiler[@]}" -cp "$TMP" -d "$TMP" app/src/simple/java/br/com/neoremote/VoiceCommand.java tests/br/com/neoremote/VoiceCommandTest.java
+java -cp "$TMP" br.com.neoremote.VoiceCommandTest
