@@ -2,7 +2,7 @@ name: Compilar Neo Remote
 on:
   workflow_dispatch:
   push:
-    branches: [neoremote-v22-voz]
+    branches: [neoremote-v23-voz-direta]
     paths:
       - app/**
       - .github/workflows/android.yml
@@ -40,11 +40,11 @@ jobs:
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/release/app-release.apk | head -20
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -v 4 app/build/outputs/apk/release/app-release.apk
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v2.2.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Controle_NeoSanSung_v2.3.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: NeoRemote-APK-v22
-          path: dist/Controle_NeoSanSung_v2.2.apk
+          name: NeoRemote-APK-v23
+          path: dist/Controle_NeoSanSung_v2.3.apk
           if-no-files-found: error
       - name: Preparar virtualização do Android
         run: |
@@ -64,11 +64,11 @@ jobs:
           disable-animations: true
           script: |
             adb shell settings put secure show_ime_with_hard_keyboard 1
-            adb install -r dist/Controle_NeoSanSung_v2.2.apk
-            adb shell pm grant br.com.neoremote.scan22 android.permission.RECORD_AUDIO
-            adb shell am start -W -n br.com.neoremote.scan22/br.com.neoremote.MainActivity
+            adb install -r dist/Controle_NeoSanSung_v2.3.apk
+            adb shell pm grant br.com.neoremote.scan23 android.permission.RECORD_AUDIO
+            adb shell am start -W -n br.com.neoremote.scan23/br.com.neoremote.MainActivity
             sleep 3
-            adb shell pidof br.com.neoremote.scan22
+            adb shell pidof br.com.neoremote.scan23
             adb shell uiautomator dump /sdcard/neoremote.xml
             adb shell cat /sdcard/neoremote.xml > /tmp/neoremote.xml
             grep -q 'Conectar automaticamente' /tmp/neoremote.xml
@@ -78,14 +78,15 @@ jobs:
             if grep -Eq 'text="(PESQUISAR|CLICAR)"' /tmp/neoremote.xml; then exit 1; fi
             grep -q 'Segure para digitar' /tmp/neoremote.xml
             grep -q 'COMANDO DE VOZ' /tmp/neoremote.xml
-            # Test the microphone control and dismissal even on an emulator without a working speech service.
+            # Tap the microphone and ensure that the main remote remains visible, without a command-list dialog.
             python -c 'import xml.etree.ElementTree as E,re,subprocess; n=next(n for n in E.parse("/tmp/neoremote.xml").iter("node") if n.get("text")=="COMANDO DE VOZ"); a=list(map(int,re.findall(r"[0-9]+",n.get("bounds")))); subprocess.run(["adb","shell","input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2)],check=True)'
             sleep 2
             adb shell uiautomator dump /sdcard/voice.xml
             adb shell cat /sdcard/voice.xml > /tmp/voice.xml
-            grep -q 'Comando de voz' /tmp/voice.xml
-            grep -q 'Aumentar volume' /tmp/voice.xml
-            adb shell input keyevent 4
+            grep -q 'TOUCHPAD' /tmp/voice.xml
+            if grep -Eq 'Exemplos:|text="Tentar novamente"|Pesquisar música|text="Comando de voz"' /tmp/voice.xml; then exit 1; fi
+            # Cancel if still listening; recognizer services may fail quickly without audio on CI.
+            python -c 'import xml.etree.ElementTree as E,re,subprocess; n=next((n for n in E.parse("/tmp/voice.xml").iter("node") if n.get("text","").startswith(("OUVINDO","RECONHECENDO"))),None); a=list(map(int,re.findall(r"[0-9]+",n.get("bounds")))) if n is not None else []; subprocess.run(["adb","shell","input","tap",str((a[0]+a[2])//2),str((a[1]+a[3])//2)],check=True) if a else None'
             sleep 1
             adb shell uiautomator dump /sdcard/neoremote.xml
             adb shell cat /sdcard/neoremote.xml > /tmp/neoremote.xml
@@ -96,6 +97,7 @@ jobs:
             adb shell uiautomator dump /sdcard/short.xml
             adb shell cat /sdcard/short.xml > /tmp/short.xml
             if grep -q 'Teclado da TV' /tmp/short.xml; then exit 1; fi
+            grep -q 'COMANDO DE VOZ' /tmp/short.xml
             python -c 'import subprocess; x,y=open("/tmp/pad-pos").read().split(); subprocess.run(["adb","shell","input","swipe",x,y,str(int(x)+45),y,"800"],check=True)'
             adb shell uiautomator dump /sdcard/drag.xml
             adb shell cat /sdcard/drag.xml > /tmp/drag.xml
@@ -111,11 +113,11 @@ jobs:
         if: github.event_name == 'push'
         run: |
           mkdir -p downloads
-          cp dist/Controle_NeoSanSung_v2.2.apk downloads/Controle_NeoSanSung_v2.2.apk
+          cp dist/Controle_NeoSanSung_v2.3.apk downloads/Controle_NeoSanSung_v2.3.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f downloads/Controle_NeoSanSung_v2.2.apk
+          git add -f downloads/Controle_NeoSanSung_v2.3.apk
           if ! git diff --cached --quiet; then
-            git commit -m "Publish verified NeoRemote 2.2 APK"
-            git push origin HEAD:neoremote-v22-voz
+            git commit -m "Publish verified NeoRemote 2.3 APK"
+            git push origin HEAD:neoremote-v23-voz-direta
           fi

@@ -11,6 +11,9 @@ public final class VoiceCommandTest {
         check("Aumente o volume!",VoiceCommand.Action.VOLUME_UP,"");
         check("Por favor, aumentar o volume.",VoiceCommand.Action.VOLUME_UP,"");
         check("volume mais",VoiceCommand.Action.VOLUME_UP,"");
+        check("volume +",VoiceCommand.Action.VOLUME_UP,"");
+        check("volume -",VoiceCommand.Action.VOLUME_DOWN,"");
+        check("volume −",VoiceCommand.Action.VOLUME_DOWN,"");
         check("Diminuir volume",VoiceCommand.Action.VOLUME_DOWN,"");
         check("Abaixe o volume, por favor",VoiceCommand.Action.VOLUME_DOWN,"");
         check("Ligar a televisão",VoiceCommand.Action.POWER,"");

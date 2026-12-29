@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
     private BtHidController bluetooth;
     private boolean destroyed, ready;
     private TextView status, touchpad;
-    private Button connect;
+    private Button connect,mic;
     private String detail="Toque em Conectar automaticamente e escolha a sua TV.";
 
     @Override public void onCreate(Bundle saved){
@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
         b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(minHeight));b.setPadding(dp(8),dp(10),dp(8),dp(10));
         b.setBackgroundTintList(null);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF),rounded(color,17),null));
-        b.setOnClickListener(v->{v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);action.run();});return b;
+        b.setOnClickListener(v->{if(v!=mic&&voice!=null&&voice.isActive())voice.close();v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);action.run();});return b;
     }
     private void build(){
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(BG);
@@ -91,7 +91,8 @@ public final class MainActivity extends Activity {
         Button minus=button("VOLUME\n−",BLUE,WHITE,23,83,()->press(25));minus.setContentDescription("Diminuir volume");weight(volume,minus);
         Button plus=button("VOLUME\n+",BLUE,WHITE,23,83,()->press(24));plus.setContentDescription("Aumentar volume");weight(volume,plus);add(remote,volume);
         gap(remote,10);
-        Button mic=button("COMANDO DE VOZ",GREEN,WHITE,23,68,this::startVoice);
+        mic=button(VoiceInput.IDLE,GREEN,WHITE,23,68,this::startVoice);
+        mic.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         mic.setContentDescription("Comando de voz. Toque e fale um comando.");
         mic.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_mic,0,0,0);
         mic.setCompoundDrawablePadding(dp(8));
@@ -113,6 +114,7 @@ public final class MainActivity extends Activity {
                 BtHidController c=bluetooth;
                 switch(e.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
+                        if(voice!=null&&voice.isActive())voice.close();
                         lastX=startX=e.getX();lastY=startY=e.getY();restX=restY=0;moved=false;cancelled=false;
                         v.getParent().requestDisallowInterceptTouchEvent(true);return true;
                     case MotionEvent.ACTION_POINTER_DOWN:cancelled=true;return true;
@@ -141,8 +143,14 @@ public final class MainActivity extends Activity {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},VOICE_PERMISSION);return;
         }
-        if(voice!=null)voice.close();
-        voice=new VoiceInput(this,this::executeVoice);voice.open();
+        if(voice!=null&&voice.isActive()){voice.close();return;}
+        if(voice==null)voice=new VoiceInput(this,this::executeVoice,this::voiceState);
+        voice.open();
+    }
+    private void voiceState(String value){
+        if(destroyed||mic==null)return;
+        mic.setText(value);
+        mic.setContentDescription(VoiceInput.IDLE.equals(value)?"Comando de voz. Toque e fale um comando.":value+" Toque para cancelar.");
     }
     private void executeVoice(VoiceCommand command){
         if(destroyed)return;

@@ -21,10 +21,10 @@ final class VoiceCommand {
             .replaceAll(" por favor$","").trim();
         switch(normalized){
             case "aumentar volume":case "aumentar o volume":case "aumente o volume":case "aumente volume":
-            case "volume mais":case "mais volume":case "aumentar som":case "aumenta o volume":
+            case "volume +":case "volume mais":case "mais volume":case "aumentar som":case "aumenta o volume":
                 return of(Action.VOLUME_UP);
             case "diminuir volume":case "diminuir o volume":case "diminua o volume":case "diminua volume":
-            case "volume menos":case "menos volume":case "baixar volume":case "baixar o volume":
+            case "volume -":case "volume −":case "volume menos":case "menos volume":case "baixar volume":case "baixar o volume":
             case "abaixar o volume":case "abaixe o volume":case "abaixa o volume":
                 return of(Action.VOLUME_DOWN);
             case "desligar televisao":case "desligar a televisao":case "desligar tv":case "desligar a tv":
